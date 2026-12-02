@@ -1853,6 +1853,27 @@ class ArithmeticTest extends JexlTestCase {
         assertNullOperand(() -> jexla.divide(null, null));
     }
 
+    @Test
+    void testModBigIntegerNegative() {
+        // '%' on BigInteger operands must use the truncated remainder (the sign follows the
+        // dividend), consistent with the long, double and BigDecimal code paths and with Java's
+        // '%' operator. Previously the BigInteger branch used BigInteger.mod(), which returns a
+        // non-negative result and throws for a negative divisor, so '-39 % 2' depended on whether
+        // the operands were represented as long or BigInteger.
+        final long[][] cases = { { -39, 2 }, { 39, -2 }, { -39, -2 }, { 39, 2 }, { -7, 3 }, { 7, -3 } };
+        for (final long[] c : cases) {
+            final long x = c[0];
+            final long y = c[1];
+            final Number longResult = (Number) jexla.mod(x, y);
+            final Number bigResult = (Number) jexla.mod(BigInteger.valueOf(x), BigInteger.valueOf(y));
+            assertEquals(x % y, longResult.longValue());
+            assertEquals(x % y, bigResult.longValue(),
+                    "BigInteger '%' should match the long/Java result for " + x + " % " + y);
+        }
+        // A negative divisor must not throw for BigInteger operands (the long path does not throw).
+        assertEquals(1L, ((Number) jexla.mod(BigInteger.valueOf(39), BigInteger.valueOf(-2))).longValue());
+    }
+
     /**
      * JEXL-156.
      */
