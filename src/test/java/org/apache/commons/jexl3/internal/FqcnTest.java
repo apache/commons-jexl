@@ -26,7 +26,9 @@ import java.util.Collections;
 import java.util.List;
 
 import org.apache.commons.jexl3.JexlBuilder;
+import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
+import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.JexlTestCase;
 import org.apache.commons.jexl3.internal.introspection.Uberspect;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
@@ -92,5 +94,12 @@ public class FqcnTest extends JexlTestCase {
     assertEquals(FqcnScope.SUPER, c);
     c = getConstant(imports, "FqcnTest.FORTYTWO");
     assertEquals(42, c);
+  }
+
+  @Test
+  void testDebugQualifiedConstructorMultipleArgs() {
+    final JexlEngine jexl = new JexlBuilder().create();
+    final JexlExpression expr = jexl.createExpression("new java.math.BigInteger('10', 16)");
+    assertEquals("new java.math.BigInteger('10', 16)", expr.getParsedText());
   }
 }

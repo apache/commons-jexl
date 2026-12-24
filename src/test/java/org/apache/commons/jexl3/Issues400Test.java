@@ -1468,4 +1468,24 @@ public class Issues400Test {
         assertThrows(JexlException.Variable.class,
             () -> jexl.createScript("#pragma jexl.options '-safeUndefined'\nu?.y").execute(ctxt));
     }
+
+    @Test
+    void test479() throws Exception {
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createDefault()).cache(8).create();
+        final String[] srcs = {
+            "new java.lang.StringBuilder()",
+            "new java.math.BigInteger('10')",
+            "new java.math.BigInteger('10', 16)",
+            "new java.util.Locale('fr', 'FR', 'POSIX')",
+            "new java.math.BigDecimal('12.5', new java.math.MathContext(2))",
+        };
+        for (final String src : srcs) {
+            jexl.createExpression(src);
+        }
+        // the source rebuilt from each cached expression must parse back to the same tree
+        JexlTestCase.debuggerCheck(jexl);
+        for (final String src : srcs) {
+            assertEquals(src, jexl.createExpression(src).getParsedText());
+        }
+    }
 }
