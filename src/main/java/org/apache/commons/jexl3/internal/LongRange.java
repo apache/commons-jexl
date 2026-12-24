@@ -35,6 +35,9 @@ final class AscLongIterator implements Iterator<Long> {
     /** The current value. */
     private long cursor;
 
+    /** Whether there is a next element. */
+    private boolean hasNext;
+
     /**
      * Creates a iterator on the range.
      *
@@ -45,19 +48,26 @@ final class AscLongIterator implements Iterator<Long> {
         min = l;
         max = h;
         cursor = min;
+        hasNext = min <= max;
     }
 
     @Override
     public boolean hasNext() {
-        return cursor <= max;
+        return hasNext;
     }
 
     @Override
     public Long next() {
-        if (cursor <= max) {
-            return cursor++;
+        if (!hasNext) {
+            throw new NoSuchElementException();
         }
-        throw new NoSuchElementException();
+        final long value = cursor;
+        if (cursor < max) {
+            cursor++;
+        } else {
+            hasNext = false;
+        }
+        return value;
     }
 }
 
@@ -75,6 +85,9 @@ final class DescLongIterator implements Iterator<Long> {
     /** The current value. */
     private long cursor;
 
+    /** Whether there is a next element. */
+    private boolean hasNext;
+
     /**
      * Creates a iterator on the range.
      *
@@ -85,19 +98,26 @@ final class DescLongIterator implements Iterator<Long> {
         min = l;
         max = h;
         cursor = max;
+        hasNext = min <= max;
     }
 
     @Override
     public boolean hasNext() {
-        return cursor >= min;
+        return hasNext;
     }
 
     @Override
     public Long next() {
-        if (cursor >= min) {
-            return cursor--;
+        if (!hasNext) {
+            throw new NoSuchElementException();
         }
-        throw new NoSuchElementException();
+        final long value = cursor;
+        if (cursor > min) {
+            cursor--;
+        } else {
+            hasNext = false;
+        }
+        return value;
     }
 }
 

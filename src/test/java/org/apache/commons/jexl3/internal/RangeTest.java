@@ -107,6 +107,41 @@ class RangeTest extends JexlTestCase {
         assertThrows(UnsupportedOperationException.class, ii::remove, "remove not implemented");
     }
 
+    @Test
+    void testBoundaryIteratorsDoNotOverflow() {
+        final Iterator<Integer> ascInt = new AscIntegerIterator(Integer.MAX_VALUE - 1, Integer.MAX_VALUE);
+        assertTrue(ascInt.hasNext());
+        assertEquals(Integer.MAX_VALUE - 1, ascInt.next());
+        assertTrue(ascInt.hasNext());
+        assertEquals(Integer.MAX_VALUE, ascInt.next());
+        assertFalse(ascInt.hasNext());
+        assertThrows(NoSuchElementException.class, ascInt::next);
+
+        final Iterator<Integer> descInt = new DescIntegerIterator(Integer.MIN_VALUE, Integer.MIN_VALUE + 1);
+        assertTrue(descInt.hasNext());
+        assertEquals(Integer.MIN_VALUE + 1, descInt.next());
+        assertTrue(descInt.hasNext());
+        assertEquals(Integer.MIN_VALUE, descInt.next());
+        assertFalse(descInt.hasNext());
+        assertThrows(NoSuchElementException.class, descInt::next);
+
+        final Iterator<Long> ascLong = new AscLongIterator(Long.MAX_VALUE - 1L, Long.MAX_VALUE);
+        assertTrue(ascLong.hasNext());
+        assertEquals(Long.MAX_VALUE - 1L, ascLong.next());
+        assertTrue(ascLong.hasNext());
+        assertEquals(Long.MAX_VALUE, ascLong.next());
+        assertFalse(ascLong.hasNext());
+        assertThrows(NoSuchElementException.class, ascLong::next);
+
+        final Iterator<Long> descLong = new DescLongIterator(Long.MIN_VALUE, Long.MIN_VALUE + 1L);
+        assertTrue(descLong.hasNext());
+        assertEquals(Long.MIN_VALUE + 1L, descLong.next());
+        assertTrue(descLong.hasNext());
+        assertEquals(Long.MIN_VALUE, descLong.next());
+        assertFalse(descLong.hasNext());
+        assertThrows(NoSuchElementException.class, descLong::next);
+    }
+
     @Test void testMisc() {
         assertEquals("?", Scope.UNDEFINED.toString());
         assertEquals("??", Scope.UNDECLARED.toString());
