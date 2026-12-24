@@ -739,6 +739,8 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
             for (int i = 1; i < num; ++i) {
                 if (!first) {
                     builder.append(", ");
+                } else {
+                    first = false;
                 }
                 accept(node.jjtGetChild(i), data);
             }
