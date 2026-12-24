@@ -2030,17 +2030,19 @@ public class JexlArithmetic {
      * @return The size of object or null if there is no arithmetic solution
      */
     public Integer size(final Object object, final Integer def) {
-        if (object instanceof CharSequence) {
-            return ((CharSequence) object).length();
-        }
-        if (object.getClass().isArray()) {
-            return Array.getLength(object);
-        }
-        if (object instanceof Collection<?>) {
-            return ((Collection<?>) object).size();
-        }
-        if (object instanceof Map<?, ?>) {
-            return ((Map<?, ?>) object).size();
+        if (object != null) {
+            if (object instanceof CharSequence) {
+                return ((CharSequence) object).length();
+            }
+            if (object.getClass().isArray()) {
+                return Array.getLength(object);
+            }
+            if (object instanceof Collection<?>) {
+                return ((Collection<?>) object).size();
+            }
+            if (object instanceof Map<?, ?>) {
+                return ((Map<?, ?>) object).size();
+            }
         }
         return def;
     }

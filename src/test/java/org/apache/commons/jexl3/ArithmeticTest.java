@@ -2533,4 +2533,14 @@ class ArithmeticTest extends JexlTestCase {
 
         fail("Did not observe JexlException.Cancel during interrupted regex matching");
     }
+
+    @Test
+    void testSizeNull() {
+        final JexlArithmetic strict = new JexlArithmetic(true);
+        final JexlArithmetic lenient = new JexlArithmetic(false);
+        assertEquals(0, strict.size(null));
+        assertEquals(0, lenient.size(null));
+        assertEquals(42, strict.size(null, 42));
+        assertNull(strict.size(null, null));
+    }
 }
