@@ -19,6 +19,7 @@ package org.apache.commons.jexl3.internal.introspection;
 
 import java.beans.IntrospectionException;
 import java.lang.reflect.Method;
+import java.util.Locale;
 
 import org.apache.commons.jexl3.introspection.JexlPropertyGet;
 
@@ -109,7 +110,7 @@ public final class IndexedType implements JexlPropertyGet {
      */
     public static JexlPropertyGet discover(final Introspector is, final Object object, final String name) {
         if (object != null && name != null && !name.isEmpty()) {
-            final String base = name.substring(0, 1).toUpperCase() + name.substring(1);
+            final String base = name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
             final Class<?> clazz = object.getClass();
             final Method[] getters = is.getMethods(object.getClass(), "get" + base);
             final Method[] setters = is.getMethods(object.getClass(), "set" + base);
