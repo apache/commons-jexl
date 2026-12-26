@@ -1517,6 +1517,8 @@ public class Issues400Test {
         final Box483 box = new Box483();
         box.setItem("a", 42);
         final Locale locale = Locale.getDefault();
+        final Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+        final Locale format = Locale.getDefault(Locale.Category.FORMAT);
         try {
             // the Turkish upper case of i is a dotted I, its lower case of I is a dotless i
             Locale.setDefault(new Locale("tr", "TR"));
@@ -1528,6 +1530,8 @@ public class Issues400Test {
             assertTrue(new Illegal483().getMessage().contains("illegal483 error"));
         } finally {
             Locale.setDefault(locale);
+            Locale.setDefault(Locale.Category.DISPLAY, display);
+            Locale.setDefault(Locale.Category.FORMAT, format);
         }
     }
 }
