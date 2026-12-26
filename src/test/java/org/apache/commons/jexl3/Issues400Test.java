@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
@@ -1486,6 +1487,47 @@ public class Issues400Test {
         JexlTestCase.debuggerCheck(jexl);
         for (final String src : srcs) {
             assertEquals(src, jexl.createExpression(src).getParsedText());
+        }
+    }
+
+    /** An indexed property, as in <code>box.item.a</code>. */
+    public static class Box483 {
+        private final Map<String, Object> items = new HashMap<>();
+
+        public Object getItem(final String key) {
+            return items.get(key);
+        }
+
+        public void setItem(final String key, final Object value) {
+            items.put(key, value);
+        }
+    }
+
+    /** An exception whose name starts with an upper case I. */
+    public static class Illegal483 extends JexlException {
+        private static final long serialVersionUID = 1L;
+
+        Illegal483() {
+            super(null, "483");
+        }
+    }
+
+    @Test
+    void test483() {
+        final Box483 box = new Box483();
+        box.setItem("a", 42);
+        final Locale locale = Locale.getDefault();
+        try {
+            // the Turkish upper case of i is a dotted I, its lower case of I is a dotless i
+            Locale.setDefault(new Locale("tr", "TR"));
+            final JexlEngine jexl = new JexlBuilder().strict(true).silent(false).create();
+            assertEquals(42, jexl.createScript("box.item.a", "box").execute(null, box));
+            assertEquals(42, jexl.createScript("box.item['a']", "box").execute(null, box));
+            assertEquals(7, jexl.createScript("box.item.b = 7; box.item.b", "box").execute(null, box));
+            assertEquals(7, box.getItem("b"));
+            assertTrue(new Illegal483().getMessage().contains("illegal483 error"));
+        } finally {
+            Locale.setDefault(locale);
         }
     }
 }

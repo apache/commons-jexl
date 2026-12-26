@@ -24,6 +24,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import org.apache.commons.jexl3.internal.Debugger;
@@ -1126,7 +1127,7 @@ public class JexlException extends RuntimeException {
      */
     protected String detailedMessage() {
         final Class<? extends JexlException> clazz = getClass();
-        final String name = clazz == JexlException.class? "JEXL" : clazz.getSimpleName().toLowerCase();
+        final String name = clazz == JexlException.class? "JEXL" : clazz.getSimpleName().toLowerCase(Locale.ROOT);
         return name + " error : " + getDetail();
     }
 
