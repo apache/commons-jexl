@@ -33,10 +33,13 @@ import org.apache.commons.jexl3.JexlBuilder;
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
+import org.apache.commons.jexl3.JexlFeatures;
 import org.apache.commons.jexl3.JexlInfo;
 import org.apache.commons.jexl3.JexlScript;
+import org.apache.commons.jexl3.JexlTestCase;
 import org.apache.commons.jexl3.MapContext;
 import org.apache.commons.jexl3.introspection.JexlUberspect;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class OptionalTest {
@@ -69,6 +72,12 @@ class OptionalTest {
             }
             return Optional.of(Collections.singletonList(name));
         }
+    }
+
+    @BeforeAll
+    static void setUpClass() {
+        JexlBuilder.setDefaultPermissions(JexlTestCase.TEST_PERMS);
+        JexlBuilder.setDefaultFeatures(JexlFeatures.createDefault());
     }
 
     @Test

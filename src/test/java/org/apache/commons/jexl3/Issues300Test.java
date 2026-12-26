@@ -49,6 +49,7 @@ import org.apache.commons.jexl3.internal.Engine32;
 import org.apache.commons.jexl3.internal.OptionsContext;
 import org.apache.commons.jexl3.introspection.JexlSandbox;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -279,6 +280,12 @@ class Issues300Test {
         final String src = "var foo = 42; var foo = 43;";
         final JexlScript script = jexl.createScript(src);
         return script.execute(null);
+    }
+
+    @BeforeAll
+    static void setUpClass() {
+        JexlBuilder.setDefaultPermissions(JexlTestCase.TEST_PERMS);
+        JexlBuilder.setDefaultFeatures(JexlFeatures.createDefault());
     }
 
     @Test

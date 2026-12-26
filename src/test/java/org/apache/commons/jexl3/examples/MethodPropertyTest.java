@@ -21,7 +21,10 @@ import org.apache.commons.jexl3.JexlBuilder;
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlExpression;
+import org.apache.commons.jexl3.JexlFeatures;
+import org.apache.commons.jexl3.JexlTestCase;
 import org.apache.commons.jexl3.MapContext;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -122,6 +125,12 @@ class MethodPropertyTest {
      */
     public static void main(final String[] args) throws Exception {
         example(AbstractOutput.SYSTEM);
+    }
+
+    @BeforeAll
+    static void setUpClass() {
+        JexlBuilder.setDefaultPermissions(JexlTestCase.TEST_PERMS);
+        JexlBuilder.setDefaultFeatures(JexlFeatures.createDefault());
     }
 
     /**

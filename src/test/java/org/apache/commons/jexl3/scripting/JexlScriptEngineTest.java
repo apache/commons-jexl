@@ -45,9 +45,13 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
 
+import org.apache.commons.jexl3.JexlBuilder;
 import org.apache.commons.jexl3.JexlException;
+import org.apache.commons.jexl3.JexlFeatures;
+import org.apache.commons.jexl3.JexlTestCase;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -73,6 +77,12 @@ class JexlScriptEngineTest {
 
     /** The logger name used by the LoggingPermissions wrapper in this test. */
     private static final String PERMS_LOGGER = "jexl.test.permissions";
+
+    @BeforeAll
+    static void setUpClass() {
+        JexlBuilder.setDefaultPermissions(JexlTestCase.TEST_PERMS);
+        JexlBuilder.setDefaultFeatures(JexlFeatures.createDefault());
+    }
 
     @BeforeEach
     void setUp() {
