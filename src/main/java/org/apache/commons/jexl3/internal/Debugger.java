@@ -844,14 +844,14 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
                     final ASTAssignment assign = (ASTAssignment) child;
                     final int nc = assign.jjtGetNumChildren();
                     final ASTVar avar = (ASTVar) assign.jjtGetChild(0);
-                    builder.append(avar.getName());
+                    builder.append(StringParser.escapeIdentifier(avar.getName()));
                     if (nc > 1) {
                         builder.append(" = ");
                         accept(assign.jjtGetChild(1), data);
                     }
                 } else if (child instanceof ASTVar) {
                     final ASTVar avar = (ASTVar) child;
-                    builder.append(avar.getName());
+                    builder.append(StringParser.escapeIdentifier(avar.getName()));
                 } else {
                     // that's odd
                     accept(child, data);
@@ -1077,7 +1077,7 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
                 if (named) {
                     final ASTVar avar = (ASTVar) node.jjtGetChild(0);
                     builder.append(' ');
-                    builder.append(avar.getName());
+                    builder.append(StringParser.escapeIdentifier(avar.getName()));
                 }
             }
             builder.append('(');
@@ -1096,7 +1096,7 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
                     } else if (scope.isLexical(symbol)) {
                         builder.append("let ");
                     }
-                    builder.append(visitParameter(param, data));
+                    builder.append(StringParser.escapeIdentifier(visitParameter(param, data)));
                 }
             }
             builder.append(')');
@@ -1512,7 +1512,7 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
         } else {
             builder.append("var ");
         }
-        check(node, node.getName(), data);
+        check(node, StringParser.escapeIdentifier(node.getName()), data);
         return data;
     }
 

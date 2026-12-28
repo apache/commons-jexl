@@ -98,6 +98,9 @@ class ParserTest {
             final String esc1 = StringParser.escapeIdentifier(esc0);
             assertEquals(id, esc1);
         }
+        // Escaped backslash must unescape to a single backslash and round-trip cleanly
+        assertEquals("a\\b", StringParser.unescapeIdentifier("a\\\\b"));
+        assertEquals("a\\\\b", StringParser.escapeIdentifier(StringParser.unescapeIdentifier("a\\\\b")));
     }
 
     /**

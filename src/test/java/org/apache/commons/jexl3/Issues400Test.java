@@ -1564,4 +1564,26 @@ public class Issues400Test {
         }
         JexlTestCase.debuggerCheck(jexl);
     }
+
+    @Test
+    void test485() throws Exception {
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createDefault()).cache(32).create();
+        // an escaped backslash is part of the name
+        assertEquals(3, jexl.createScript("var x\\\\y = 1; var xy = 2; x\\\\y + xy").execute(null));
+        final String[] srcs = {
+            "var a\\ b = 41; a\\ b + 1",
+            "let a\\'b = 41; a\\'b + 1",
+            "var x\\\\y = 41; x\\\\y + 1",
+            "var f = (a\\ b) -> a\\ b + 1; f(41)",
+            "function f\\ g(a\\ b) { a\\ b + 1 }; f\\ g(41)",
+            "var x = 0; for (var a\\ b : [20, 22]) { x += a\\ b }; x",
+        };
+        for (final String src : srcs) {
+            final JexlScript script = jexl.createScript(src);
+            assertEquals(42, script.execute(null));
+            // the source rebuilt by the debugger declares and uses the same names
+            assertEquals(42, jexl.createScript(script.getParsedText()).execute(null));
+        }
+        JexlTestCase.debuggerCheck(jexl);
+    }
 }

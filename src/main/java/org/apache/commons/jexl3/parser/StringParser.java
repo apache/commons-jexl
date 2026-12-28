@@ -391,6 +391,10 @@ public class StringParser {
                         strb = new StringBuilder(last);
                         strb.append(str, 0, n);
                     }
+                    if (n + 1 < last) {
+                        n += 1;
+                        strb.append(str.charAt(n));
+                    }
                 } else if (strb != null) {
                     strb.append(c);
                 }
