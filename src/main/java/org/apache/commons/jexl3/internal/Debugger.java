@@ -39,11 +39,11 @@ import org.apache.commons.jexl3.parser.*;
  */
 public class Debugger extends ParserVisitor implements JexlInfo.Detail {
 
-    /** Checks identifiers that contain spaces or punctuation
-     * (but underscore, at-sign, sharp-sign and dollar).
+    /** Checks identifiers that contain a character that cannot appear after a dot,
+     * i.e. anything but an ASCII letter or digit, underscore, at-sign and dollar.
      */
     protected static final Pattern QUOTED_IDENTIFIER =
-            Pattern.compile("\\s|[\\p{Punct}&&[^@#$_]]");
+            Pattern.compile("[^0-9a-zA-Z_$@]");
     private static  boolean isLambdaExpr(final ASTJexlLambda lambda) {
         return lambda.jjtGetNumChildren() == 1 && !isStatement(lambda.jjtGetChild(0));
     }
@@ -441,7 +441,8 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
      * @return true if needing quotes, false otherwise
      */
     protected boolean needQuotes(final String str) {
-        return QUOTED_IDENTIFIER.matcher(str).find()
+        return str.isEmpty()
+                || QUOTED_IDENTIFIER.matcher(str).find()
                 || "size".equals(str)
                 || "empty".equals(str);
     }
@@ -1013,14 +1014,10 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
         builder.append(node.isSafe() ? "?." : ".");
         final String image = node.getName();
         if (node.isExpression()) {
-            builder.append('`');
-            builder.append(image.replace("`", "\\`"));
-            builder.append('`');
+            builder.append(StringParser.escapeString(image, '`'));
         } else if (needQuotes(image)) {
             // quote it
-            builder.append('\'');
-            builder.append(image.replace("'", "\\'"));
-            builder.append('\'');
+            builder.append(StringParser.escapeString(image, '\''));
         } else {
             builder.append(image);
         }
