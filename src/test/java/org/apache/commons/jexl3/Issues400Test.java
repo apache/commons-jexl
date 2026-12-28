@@ -1586,4 +1586,22 @@ public class Issues400Test {
         }
         JexlTestCase.debuggerCheck(jexl);
     }
+
+    @Test
+    void test486() {
+        final JexlEngine jexl = new JexlBuilder().strict(true).silent(false).create();
+        final Map<Object, Object> map = new HashMap<>();
+        map.put(Integer.MAX_VALUE, "max");
+        map.put(Integer.MIN_VALUE, "min");
+        map.put(0, "zero");
+        map.put("2147483648", "2^31");
+        map.put("4294967296", "2^32");
+        assertEquals("max", jexl.createScript("m.2147483647", "m").execute(null, map));
+        // above Integer.MAX_VALUE, the identifier is a name, not an overflowed index
+        assertEquals("2^31", jexl.createScript("m.2147483648", "m").execute(null, map));
+        assertEquals("2^32", jexl.createScript("m.4294967296", "m").execute(null, map));
+        final List<String> list = Arrays.asList("first", "second");
+        assertEquals("second", jexl.createScript("l.1", "l").execute(null, list));
+        assertThrows(JexlException.Property.class, () -> jexl.createScript("l.4294967297", "l").execute(null, list));
+    }
 }
