@@ -53,6 +53,7 @@ import org.apache.commons.jexl3.introspection.JexlSandbox;
 import org.apache.commons.jexl3.parser.ASTJexlScript;
 import org.apache.commons.jexl3.parser.JexlScriptParser;
 import org.apache.commons.jexl3.parser.Parser;
+import org.apache.commons.jexl3.parser.StringParser;
 import org.apache.commons.jexl3.parser.StringProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -1533,5 +1534,34 @@ public class Issues400Test {
             Locale.setDefault(Locale.Category.DISPLAY, display);
             Locale.setDefault(Locale.Category.FORMAT, format);
         }
+    }
+
+    @Test
+    void test484() throws Exception {
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createDefault()).cache(32).create();
+        final String[] names = {
+            "a-b", "a.b", "a+b", "a/b", "a:b", "a#b", "a b", "a'b", "a\"b", "a`b",
+            "a\\b", "a\\", "a\nb", "\u00e9t\u00e9", ""
+        };
+        final Map<String, Object> foo = new HashMap<>();
+        for (final String name : names) {
+            foo.put(name, name);
+            // as a quoted name, then as an interpolated one
+            for (final char quote : new char[]{'\'', '`'}) {
+                final String src = "foo." + StringParser.escapeString(name, quote);
+                final JexlScript script = jexl.createScript(src, "foo");
+                assertEquals(name, script.execute(null, foo));
+                // the source rebuilt by the debugger keeps the property quoted and escaped
+                assertEquals(src, script.getParsedText());
+            }
+        }
+        // identifiers that are legal after a dot are not quoted
+        for (final String name : Arrays.asList("ab", "a_b", "a$b", "a@b", "a1", "if", "new")) {
+            foo.put(name, name);
+            final JexlScript script = jexl.createScript("foo.'" + name + "'", "foo");
+            assertEquals("foo." + name, script.getParsedText());
+            assertEquals(name, jexl.createScript(script.getParsedText(), "foo").execute(null, foo));
+        }
+        JexlTestCase.debuggerCheck(jexl);
     }
 }
