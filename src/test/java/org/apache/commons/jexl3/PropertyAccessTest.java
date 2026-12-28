@@ -543,6 +543,14 @@ class PropertyAccessTest extends JexlTestCase {
         dbg.debug(e);
         final String dbgdata = dbg.toString();
         assertEquals("foo.'q u u x'", dbgdata);
+
+        // Punctuation characters (other than @ # $ _) must also be quoted
+        for (final String prop : new String[] { "a-b", "a.b", "a+b", "a/b" }) {
+            final JexlExpression pe = JEXL.createExpression("foo.'" + prop + "'");
+            final Debugger pdbg = new Debugger();
+            pdbg.debug(pe);
+            assertEquals("foo.'" + prop + "'", pdbg.toString());
+        }
     }
 
 }

@@ -53,6 +53,7 @@ import org.apache.commons.jexl3.introspection.JexlSandbox;
 import org.apache.commons.jexl3.parser.ASTJexlScript;
 import org.apache.commons.jexl3.parser.JexlScriptParser;
 import org.apache.commons.jexl3.parser.Parser;
+import org.apache.commons.jexl3.parser.StringParser;
 import org.apache.commons.jexl3.parser.StringProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -1533,5 +1534,56 @@ public class Issues400Test {
             Locale.setDefault(Locale.Category.DISPLAY, display);
             Locale.setDefault(Locale.Category.FORMAT, format);
         }
+    }
+
+    @Test
+    void test484() throws Exception {
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createDefault()).cache(32).create();
+        final String[] names = {
+            "a-b", "a.b", "a+b", "a/b", "a:b", "a#b", "a b", "a'b", "a\"b", "a`b",
+            "a\\b", "a\\", "a\nb", "\u00e9t\u00e9", ""
+        };
+        final Map<String, Object> foo = new HashMap<>();
+        for (final String name : names) {
+            foo.put(name, name);
+            // as a quoted name, then as an interpolated one
+            for (final char quote : new char[]{'\'', '`'}) {
+                final String src = "foo." + StringParser.escapeString(name, quote);
+                final JexlScript script = jexl.createScript(src, "foo");
+                assertEquals(name, script.execute(null, foo));
+                // the source rebuilt by the debugger keeps the property quoted and escaped
+                assertEquals(src, script.getParsedText());
+            }
+        }
+        // identifiers that are legal after a dot are not quoted
+        for (final String name : Arrays.asList("ab", "a_b", "a$b", "a@b", "a1", "if", "new")) {
+            foo.put(name, name);
+            final JexlScript script = jexl.createScript("foo.'" + name + "'", "foo");
+            assertEquals("foo." + name, script.getParsedText());
+            assertEquals(name, jexl.createScript(script.getParsedText(), "foo").execute(null, foo));
+        }
+        JexlTestCase.debuggerCheck(jexl);
+    }
+
+    @Test
+    void test485() throws Exception {
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createDefault()).cache(32).create();
+        // an escaped backslash is part of the name
+        assertEquals(3, jexl.createScript("var x\\\\y = 1; var xy = 2; x\\\\y + xy").execute(null));
+        final String[] srcs = {
+            "var a\\ b = 41; a\\ b + 1",
+            "let a\\'b = 41; a\\'b + 1",
+            "var x\\\\y = 41; x\\\\y + 1",
+            "var f = (a\\ b) -> a\\ b + 1; f(41)",
+            "function f\\ g(a\\ b) { a\\ b + 1 }; f\\ g(41)",
+            "var x = 0; for (var a\\ b : [20, 22]) { x += a\\ b }; x",
+        };
+        for (final String src : srcs) {
+            final JexlScript script = jexl.createScript(src);
+            assertEquals(42, script.execute(null));
+            // the source rebuilt by the debugger declares and uses the same names
+            assertEquals(42, jexl.createScript(script.getParsedText()).execute(null));
+        }
+        JexlTestCase.debuggerCheck(jexl);
     }
 }
