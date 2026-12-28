@@ -43,7 +43,7 @@ public class Debugger extends ParserVisitor implements JexlInfo.Detail {
      * (but underscore, at-sign, sharp-sign and dollar).
      */
     protected static final Pattern QUOTED_IDENTIFIER =
-            Pattern.compile("\\s|\\p{Punct}&&[^@#$_]");
+            Pattern.compile("\\s|[\\p{Punct}&&[^@#$_]]");
     private static  boolean isLambdaExpr(final ASTJexlLambda lambda) {
         return lambda.jjtGetNumChildren() == 1 && !isStatement(lambda.jjtGetChild(0));
     }
