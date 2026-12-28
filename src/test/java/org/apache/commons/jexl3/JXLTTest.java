@@ -473,8 +473,12 @@ class JXLTTest extends JexlTestCase {
         assertNull(JexlArithmetic.parseIdentifier("01"));
         assertNull(JexlArithmetic.parseIdentifier("001"));
         assertNull(JexlArithmetic.parseIdentifier("12345678901"));
+        assertNull(JexlArithmetic.parseIdentifier("2147483648"));
+        assertNull(JexlArithmetic.parseIdentifier("4294967296"));
+        assertNull(JexlArithmetic.parseIdentifier("9999999999"));
 
         assertEquals(0, JexlArithmetic.parseIdentifier("0"));
+        assertEquals(Integer.MAX_VALUE, JexlArithmetic.parseIdentifier("2147483647"));
         assertEquals(10, JexlArithmetic.parseIdentifier("10"));
         assertEquals(100, JexlArithmetic.parseIdentifier("100"));
         assertEquals(42, JexlArithmetic.parseIdentifier("42"));

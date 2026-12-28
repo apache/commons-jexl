@@ -1886,7 +1886,7 @@ public class JexlArithmetic {
             final int length = str.length();
             // cannot be empty string and cannot be longer than Integer.MAX_VALUE representation
             if (length > 0 && length <= 10) {
-                int val = 0;
+                long val = 0;
                 for (int i = 0; i < length; ++i) {
                     final char c = str.charAt(i);
                     // leading 0s but no just 0, numeric only
@@ -1896,7 +1896,7 @@ public class JexlArithmetic {
                     val *= 10;
                     val += c - '0';
                 }
-                return val;
+                return val <= Integer.MAX_VALUE ? (int) val : null;
             }
         }
         return null;
