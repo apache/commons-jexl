@@ -819,6 +819,7 @@ public class Interpreter extends InterpreterBase {
             tinter = putThreadInterpreter(this);
             if (tinter != null) {
                 fp = tinter.fp + 1;
+                cancelled = tinter.cancelled;
             }
             if (context instanceof JexlContext.ThreadLocal) {
                 tcontext = jexl.putThreadLocal((JexlContext.ThreadLocal) context);
@@ -840,8 +841,10 @@ public class Interpreter extends InterpreterBase {
         } catch (final JexlException.Return xreturn) {
             return xreturn.getValue();
         } catch (final JexlException.Cancel xcancel) {
-            // cancelled |= Thread.interrupted();
-            cancelled.weakCompareAndSet(false, Thread.interrupted());
+            // only the outermost interpreter consumes the interrupt, the calling ones must see it
+            if (tinter == null) {
+                cancelled.weakCompareAndSet(false, Thread.interrupted());
+            }
             if (isCancellable()) {
                 throw xcancel.clean();
             }

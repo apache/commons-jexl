@@ -333,8 +333,8 @@ public abstract class InterpreterBase extends ParserVisitor {
     /** Cache executors. */
     protected final boolean cache;
 
-    /** Cancellation support. */
-    protected final AtomicBoolean cancelled;
+    /** Cancellation support, shared with the calling interpreter if any. */
+    protected AtomicBoolean cancelled;
 
     /** The namespace resolver. */
     protected final JexlContext.NamespaceResolver ns;
