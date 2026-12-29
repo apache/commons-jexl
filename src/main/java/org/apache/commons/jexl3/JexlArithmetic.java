@@ -822,14 +822,10 @@ public class JexlArithmetic {
         final boolean strictCast = isStrict(operator);
         if (left != null && right != null) {
             try {
-                if (left instanceof BigDecimal || right instanceof BigDecimal) {
+                // a BigDecimal can not hold an infinity, compare those as double
+                if ((left instanceof BigDecimal || right instanceof BigDecimal) && !isInfinite(left) && !isInfinite(right)) {
                     final BigDecimal l = toBigDecimal(strictCast, left);
                     final BigDecimal r = toBigDecimal(strictCast, right);
-                    return l.compareTo(r);
-                }
-                if (left instanceof BigInteger || right instanceof BigInteger) {
-                    final BigInteger l = toBigInteger(strictCast, left);
-                    final BigInteger r = toBigInteger(strictCast, right);
                     return l.compareTo(r);
                 }
                 if (isFloatingPoint(left) || isFloatingPoint(right)) {
@@ -846,6 +842,11 @@ public class JexlArithmetic {
                         return +1;
                     }
                     return Double.compare(lhs, rhs);
+                }
+                if (left instanceof BigInteger || right instanceof BigInteger) {
+                    final BigInteger l = toBigInteger(strictCast, left);
+                    final BigInteger r = toBigInteger(strictCast, right);
+                    return l.compareTo(r);
                 }
                 if (isNumberable(left) || isNumberable(right)) {
                     final long lhs = toLong(strictCast, left);
@@ -1142,6 +1143,16 @@ public class JexlArithmetic {
      */
     protected boolean isFloatingPoint(final Object o) {
         return o instanceof Float || o instanceof Double;
+    }
+
+    /**
+     * Is Object an infinite floating point number.
+     *
+     * @param o Object to be analyzed.
+     * @return true if it is an infinite Float or Double.
+     */
+    private boolean isInfinite(final Object o) {
+        return isFloatingPoint(o) && Double.isInfinite(((Number) o).doubleValue());
     }
 
     /**

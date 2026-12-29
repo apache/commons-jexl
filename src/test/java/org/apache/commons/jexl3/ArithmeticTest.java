@@ -1590,6 +1590,55 @@ class ArithmeticTest extends JexlTestCase {
         }
     }
 
+    /** Checks all comparison operators, both ways around, for left &lt; right. */
+    private static void assertLessThan(final Object left, final Object right) {
+        final String msg = left + " < " + right;
+        final JexlArithmetic jexla = new JexlArithmetic(true);
+        assertTrue(jexla.lessThan(left, right), msg);
+        assertTrue(jexla.lessThanOrEqual(left, right), msg);
+        assertFalse(jexla.equals(left, right), msg);
+        assertFalse(jexla.greaterThan(left, right), msg);
+        assertFalse(jexla.greaterThanOrEqual(left, right), msg);
+        assertTrue(jexla.greaterThan(right, left), msg);
+        assertTrue(jexla.greaterThanOrEqual(right, left), msg);
+        assertFalse(jexla.equals(right, left), msg);
+        assertFalse(jexla.lessThan(right, left), msg);
+        assertFalse(jexla.lessThanOrEqual(right, left), msg);
+    }
+
+    @Test
+    void testCompareBigIntegerWithFloatingPoint() {
+        final BigInteger three = BigInteger.valueOf(3);
+        // the fraction counts
+        assertLessThan(three, 3.7d);
+        assertLessThan(three, 3.5f);
+        assertLessThan(2.5d, three);
+        assertLessThan(three.negate(), -2.5d);
+        // values that do not fit a long
+        final BigInteger big = BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE);
+        assertLessThan(big, 1.0e300d);
+        assertLessThan(-1.0e300d, big.negate());
+        assertLessThan(big, Double.POSITIVE_INFINITY);
+        assertLessThan(Double.NEGATIVE_INFINITY, big);
+        // same as any other integer
+        assertFalse(new JexlArithmetic(true).equals(BigInteger.ZERO, Double.NaN));
+        assertTrue(new JexlArithmetic(true).equals(three, 3.0d));
+        assertTrue(new JexlArithmetic(true).equals(1.0e20d, new BigInteger("100000000000000000000")));
+        // the result of an overflow is a BigInteger
+        final JexlEngine jexl = new JexlBuilder().create();
+        assertEquals(true, jexl.createExpression("9223372036854775807 + 1 < 1.0E300").evaluate(null));
+        assertEquals(false, jexl.createExpression("3H == 3.7").evaluate(null));
+    }
+
+    @Test
+    void testCompareBigDecimalWithInfinity() {
+        for (final BigDecimal value : new BigDecimal[] {new BigDecimal("-3.7"), BigDecimal.ZERO, new BigDecimal("3.7")}) {
+            assertLessThan(value, Double.POSITIVE_INFINITY);
+            assertLessThan(value, Float.POSITIVE_INFINITY);
+            assertLessThan(Float.NEGATIVE_INFINITY, value);
+        }
+    }
+
     @Test
     void testInfiniteArithmetic() {
         final Map<String, Object> ns = new HashMap<>();
