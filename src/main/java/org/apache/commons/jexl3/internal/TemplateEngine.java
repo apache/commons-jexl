@@ -627,6 +627,8 @@ public final class TemplateEngine extends JxltEngine {
                         .options(options != null ? options : options(context)).frame(frame);
                 final Interpreter interpreter = jexl.createTemplateInterpreter(args);
                 return evaluate(interpreter);
+            } catch (final JexlException.Cancel xcancel) {
+                throw xcancel;
             } catch (final JexlException xjexl) {
                 final JexlException xuel = createException(xjexl.getInfo(), "evaluate", this, xjexl);
                 if (jexl.isSilent()) {
@@ -721,6 +723,8 @@ public final class TemplateEngine extends JxltEngine {
                     .options(options != null ? options : options(context)).frame(frame);
                 final Interpreter interpreter = jexl.createTemplateInterpreter(args);
                 return prepare(interpreter);
+            } catch (final JexlException.Cancel xcancel) {
+                throw xcancel;
             } catch (final JexlException xjexl) {
                 final JexlException xuel = createException(xjexl.getInfo(), "prepare", this, xjexl);
                 if (jexl.isSilent()) {

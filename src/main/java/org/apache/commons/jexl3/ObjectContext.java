@@ -16,6 +16,7 @@
  */
 package org.apache.commons.jexl3;
 
+import org.apache.commons.jexl3.internal.InterpreterBase;
 import org.apache.commons.jexl3.introspection.JexlPropertyGet;
 import org.apache.commons.jexl3.introspection.JexlPropertySet;
 
@@ -51,6 +52,7 @@ public class ObjectContext<T> implements JexlContext, JexlContext.NamespaceResol
             try {
                 return jget.invoke(object);
             } catch (final Exception xany) {
+                InterpreterBase.rethrowCancel(null, xany);
                 if (jexl.isStrict()) {
                     throw new JexlException.Property(null, name, true, xany);
                 }
@@ -97,6 +99,7 @@ public class ObjectContext<T> implements JexlContext, JexlContext.NamespaceResol
             try {
                 jset.invoke(object, value);
             } catch (final Exception xany) {
+                InterpreterBase.rethrowCancel(null, xany);
                 // ignore
                 if (jexl.isStrict()) {
                     throw new JexlException.Property(null, name, true, xany);

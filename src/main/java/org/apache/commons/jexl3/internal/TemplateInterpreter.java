@@ -174,6 +174,7 @@ public class TemplateInterpreter extends Interpreter {
         } catch (final java.io.IOException xio) {
             throw TemplateEngine.createException(info, "call print", null, xio);
         } catch (final java.lang.Exception xany) {
+            rethrowCancel(null, xany);
             throw TemplateEngine.createException(info, "invoke print", null, xany);
         }
     }

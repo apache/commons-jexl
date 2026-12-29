@@ -194,8 +194,9 @@ public class JexlException extends RuntimeException {
          *
          * @param info The script information
          * @param msg The error message
+         * @since 3.7.2
          */
-        Cancel(final JexlInfo info, final String msg) {
+        public Cancel(final JexlInfo info, final String msg) {
             super(info, msg, null);
         }
     }

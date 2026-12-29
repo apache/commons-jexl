@@ -383,7 +383,7 @@ public class Interpreter extends InterpreterBase {
             throw invocationException(node, methodName, xany);
         }
         catch (final JexlException xthru) {
-            if (xthru.getInfo() != null) {
+            if (xthru.getInfo() != null || xthru instanceof JexlException.Cancel) {
                 throw xthru;
             }
         }
@@ -815,6 +815,7 @@ public class Interpreter extends InterpreterBase {
         JexlContext.ThreadLocal tcontext = null;
         JexlEngine tjexl = null;
         Interpreter tinter = null;
+        boolean cancel = false;
         try {
             tinter = putThreadInterpreter(this);
             if (tinter != null) {
@@ -841,20 +842,27 @@ public class Interpreter extends InterpreterBase {
         } catch (final JexlException.Return xreturn) {
             return xreturn.getValue();
         } catch (final JexlException.Cancel xcancel) {
-            if (tinter == null) {
-                // only the outermost interpreter consumes the interrupt
-                cancelled.weakCompareAndSet(false, Thread.interrupted());
-            }
+            cancel = true;
             if (isCancellable()) {
                 throw xcancel.clean();
             }
         } catch (final JexlException xjexl) {
+            if (isCancellable() && isCancelled()) {
+                cancel = true;
+                throw cancellation(node, xjexl).clean();
+            }
             if (!isSilent()) {
                 throw xjexl.clean();
             }
             if (logger.isWarnEnabled()) {
                 logger.warn(xjexl.getMessage(), xjexl.getCause());
             }
+        } catch (final RuntimeException xany) {
+            if (isCancellable() && isCancelled()) {
+                cancel = true;
+                throw cancellation(node, xany).clean();
+            }
+            throw xany;
         } finally {
             // clean functors at top level
             if (fp == 0) {
@@ -867,6 +875,9 @@ public class Interpreter extends InterpreterBase {
                         functors = null;
                     }
                 }
+            }
+            if (cancel) {
+                consumeInterrupt(tinter);
             }
             jexl.putThreadEngine(tjexl);
             if (context instanceof JexlContext.ThreadLocal) {
@@ -2274,6 +2285,7 @@ public class Interpreter extends InterpreterBase {
         if (lexical) {
             pushBlock();
         }
+        boolean completed = false;
         try {
             for(int c = 0; c < bodyChild; ++c) {
                 final JexlNode tryResource = node.jjtGetChild(c);
@@ -2283,11 +2295,20 @@ public class Interpreter extends InterpreterBase {
                 }
             }
             // evaluate the body
-            return tryBody.jjtAccept(this, data);
+            final Object result = tryBody.jjtAccept(this, data);
+            completed = true;
+            return result;
+        } catch (JexlException.Break | JexlException.Continue | JexlException.Return xflow) {
+            completed = true;
+            throw xflow;
         } finally {
             closeIfSupported(tryResult);
             if (lexical) {
                 popBlock();
+            }
+            // closing a resource may have been interrupted; an error in the body takes precedence
+            if (completed) {
+                cancelCheck(node);
             }
         }
     }
@@ -2354,6 +2375,10 @@ public class Interpreter extends InterpreterBase {
                 if (interrupted) {
                     Thread.currentThread().interrupt();
                 }
+            }
+            // the finally control flow must not replace a cancellation; an error about to be thrown takes precedence
+            if (flowControl == null ? rethrow == null : !(flowControl instanceof JexlException.Cancel)) {
+                cancelCheck(node);
             }
         }
         if (flowControl != null) {

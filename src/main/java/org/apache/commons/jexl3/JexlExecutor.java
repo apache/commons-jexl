@@ -20,6 +20,7 @@ package org.apache.commons.jexl3;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -27,7 +28,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 
 import org.apache.commons.jexl3.internal.Script;
 
@@ -54,13 +54,17 @@ import org.apache.commons.jexl3.internal.Script;
  * <li>With a grace period, a script that exceeds the timeout is first interrupted: its {@code finally} blocks are
  * executed. It is aborted if it is still running after that period, which the caller waits for. Without one, it is
  * aborted at once: its {@code finally} blocks may not be executed. The resources of a {@code try} are closed in both
- * cases. The same applies when the calling thread is interrupted.</li>
+ * cases, but aborting also interrupts their {@code close()} method. The same applies when the calling thread is
+ * interrupted.</li>
  * <li>The script may still be terminating when the timeout is thrown; its context should not be reused. If that
  * context is a {@link JexlContext.CancellationHandle}, aborting the script sets its cancellation flag.</li>
  * <li>The script runs in another thread; the {@link java.lang.ThreadLocal} variables of the caller are not visible.</li>
  * <li>The executor service must not run the script in the submitting thread, as a
  * {@link java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy} does when saturated; this could not be timed and
- * throws a {@link RejectedExecutionException}.</li>
+ * throws a {@link RejectedExecutionException}. A thread of a {@link java.util.concurrent.ForkJoinPool} may also run the
+ * scripts it submits to its own pool.</li>
+ * <li>The executor service must not block when a script is submitted, as a rejection handler waiting for a place in the
+ * queue does; the timeout does not cover submitting the script.</li>
  * </ul>
  *
  * <p>The executor service is neither created nor shut down by this class. Instances are thread-safe.</p>
@@ -70,12 +74,12 @@ import org.apache.commons.jexl3.internal.Script;
 public class JexlExecutor {
 
     /**
-     * Creates and calls a script callable; creating it evaluates the module pragmas, which must also be timed.
+     * Calls a script callable, allowing to interrupt or abort it.
      */
     private static final class Task implements Callable<Object> {
 
-        /** Creates the script callable. */
-        private final Supplier<Callable<Object>> supplier;
+        /** The script callable. */
+        private final Callable<Object> callable;
 
         /** The thread submitting this task. */
         private final Thread submitter = Thread.currentThread();
@@ -86,19 +90,16 @@ public class JexlExecutor {
         /** The thread running this task, null if it is not running. */
         private Thread runner;
 
-        /** The script callable, null till created. */
-        private Callable<Object> callable;
-
         /** Whether this task was interrupted. */
         private boolean interrupted;
 
         /**
          * Creates a task.
          *
-         * @param supplier The supplier of the script callable
+         * @param callable The script callable
          */
-        Task(final Supplier<Callable<Object>> supplier) {
-            this.supplier = supplier;
+        Task(final Callable<Object> callable) {
+            this.callable = callable;
         }
 
         /**
@@ -124,22 +125,12 @@ public class JexlExecutor {
                 runner = Thread.currentThread();
             }
             try {
-                final Callable<Object> script = supplier.get();
-                synchronized (this) {
-                    if (interrupted) {
-                        // cancelled whilst evaluating the module pragmas
-                        return null;
-                    }
-                    callable = script;
-                }
-                return script.call();
+                return callable.call();
             } finally {
                 synchronized (this) {
                     runner = null;
-                    if (interrupted) {
-                        // the interrupt may have come too late for the script, the thread must not keep it
-                        Thread.interrupted();
-                    }
+                    // the script may have restored an interrupt or got it too late, the thread must not keep it
+                    Thread.interrupted();
                 }
                 done.countDown();
             }
@@ -204,11 +195,11 @@ public class JexlExecutor {
      * Submits a script and waits for its result, cancelling it on timeout or if the calling thread is interrupted.
      *
      * @param info The script information
-     * @param supplier The supplier of the script callable
+     * @param callable The script callable
      * @return The script result
      */
-    private Object call(final JexlInfo info, final Supplier<Callable<Object>> supplier) {
-        final Task task = new Task(supplier);
+    private Object call(final JexlInfo info, final Callable<Object> callable) {
+        final Task task = new Task(callable);
         final Future<Object> future = executor.submit(task);
         try {
             return future.get(timeout, TimeUnit.NANOSECONDS);
@@ -218,6 +209,10 @@ public class JexlExecutor {
         } catch (final InterruptedException xinterrupt) {
             cancel(task, future);
             Thread.currentThread().interrupt();
+            throw new JexlException.Cancel(info, "execution cancelled");
+        } catch (final CancellationException xcancel) {
+            // cancelled by the executor service
+            cancel(task, future);
             throw new JexlException.Cancel(info, "execution cancelled");
         } catch (final ExecutionException xexec) {
             final Throwable cause = xexec.getCause();
@@ -261,13 +256,14 @@ public class JexlExecutor {
      * @param context The context
      * @return The result of the evaluation
      * @throws JexlException.Timeout if the evaluation exceeds the timeout
-     * @throws JexlException.Cancel if the calling thread is interrupted
+     * @throws JexlException.Cancel if the calling thread is interrupted or the executor service cancels the evaluation
      * @throws JexlException if the evaluation fails
      * @throws java.util.concurrent.RejectedExecutionException if the executor service does not accept the evaluation
      */
     public Object evaluate(final JexlExpression expression, final JexlContext context) {
-        final JexlInfo info = expression instanceof JexlScript ? JexlInfo.from((JexlScript) expression) : null;
-        return call(info, () -> expression.callable(context));
+        return expression instanceof Script
+            ? execute((Script) expression, context)
+            : call(null, () -> expression.callable(context).call());
     }
 
     /**
@@ -278,11 +274,13 @@ public class JexlExecutor {
      * @param args The script arguments
      * @return The result of the script
      * @throws JexlException.Timeout if the execution exceeds the timeout
-     * @throws JexlException.Cancel if the calling thread is interrupted
+     * @throws JexlException.Cancel if the calling thread is interrupted or the executor service cancels the script
      * @throws JexlException if the execution fails
      * @throws java.util.concurrent.RejectedExecutionException if the executor service does not accept the script
      */
     public Object execute(final JexlScript script, final JexlContext context, final Object... args) {
-        return call(JexlInfo.from(script), () -> script.callable(context, args));
+        return call(JexlInfo.from(script), script instanceof Script
+            ? ((Script) script).deferredCallable(context, args)
+            : () -> script.callable(context, args).call());
     }
 }

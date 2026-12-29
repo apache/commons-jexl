@@ -23,6 +23,7 @@ import java.util.Set;
 
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
+import org.apache.commons.jexl3.JexlException;
 import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.JexlFeatures;
 import org.apache.commons.jexl3.JexlInfo;
@@ -105,6 +106,52 @@ public class Script implements JexlScript, JexlExpression {
     }
 
     /**
+     * A callable that evaluates the script module pragmas when called rather than when created.
+     * <p>Its interpreter acts as the caller of the modules and the script; cancelling it aborts them all.</p>
+     */
+    private final class DeferredCallable extends Callable {
+
+        /** The context. */
+        private final JexlContext context;
+
+        /** The script arguments. */
+        private final Object[] args;
+
+        /**
+         * Creates a deferred callable.
+         *
+         * @param context The context
+         * @param args    The script arguments
+         */
+        DeferredCallable(final JexlContext context, final Object... args) {
+            super(jexl.createInterpreter(context, null, jexl.options));
+            // the script remains the top level one
+            interpreter.fp = -1;
+            this.context = context;
+            this.args = args;
+        }
+
+        @Override
+        protected Object interpret() {
+            final Interpreter caller = interpreter.putThreadInterpreter(interpreter);
+            try {
+                final Object value = execute(context, args);
+                // the script is not the outermost one and did not consume the interrupt;
+                // when interrupted, it returns null if it is not cancellable
+                if (value == null && !isCancellable()) {
+                    interpreter.consumeInterrupt(caller);
+                }
+                return value;
+            } catch (final JexlException.Cancel xcancel) {
+                interpreter.consumeInterrupt(caller);
+                throw xcancel;
+            } finally {
+                interpreter.putThreadInterpreter(caller);
+            }
+        }
+    }
+
+    /**
      * The engine for this expression.
      */
     protected final Engine jexl;
@@ -163,6 +210,19 @@ public class Script implements JexlScript, JexlExpression {
     @Override
     public Callable callable(final JexlContext context, final Object... args) {
         return new Callable(createInterpreter(context, script.createFrame(args)));
+    }
+
+    /**
+     * Creates a Callable from this script that evaluates its module pragmas when called.
+     * <p>Contrary to {@link #callable(JexlContext, Object...)}, cancelling it also aborts the modules.</p>
+     *
+     * @param context The context
+     * @param args    The script arguments
+     * @return The callable
+     * @since 3.7.2
+     */
+    public Callable deferredCallable(final JexlContext context, final Object... args) {
+        return new DeferredCallable(context, args);
     }
 
     /**
