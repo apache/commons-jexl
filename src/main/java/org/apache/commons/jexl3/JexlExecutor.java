@@ -20,11 +20,14 @@ package org.apache.commons.jexl3;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import org.apache.commons.jexl3.internal.Script;
 
@@ -48,11 +51,16 @@ import org.apache.commons.jexl3.internal.Script;
  * <li>The timeout starts when the script is submitted; time spent waiting for an available thread counts.</li>
  * <li>Cancelling is cooperative: a Java method called by the script that ignores interruption keeps its thread busy
  * till it returns. The caller gets the timeout nonetheless.</li>
+ * <li>With a grace period, a script that exceeds the timeout is first interrupted: its {@code finally} blocks are
+ * executed. It is aborted if it is still running after that period, which the caller waits for. Without one, it is
+ * aborted at once: its {@code finally} blocks may not be executed. The resources of a {@code try} are closed in both
+ * cases. The same applies when the calling thread is interrupted.</li>
  * <li>The script may still be terminating when the timeout is thrown; its context should not be reused. If that
- * context is a {@link JexlContext.CancellationHandle}, its cancellation flag is set.</li>
+ * context is a {@link JexlContext.CancellationHandle}, aborting the script sets its cancellation flag.</li>
  * <li>The script runs in another thread; the {@link java.lang.ThreadLocal} variables of the caller are not visible.</li>
- * <li>The executor service must interrupt the thread of a cancelled task, as a
- * {@link java.util.concurrent.ThreadPoolExecutor} does; a {@link java.util.concurrent.ForkJoinPool} may not.</li>
+ * <li>The executor service must not run the script in the submitting thread, as a
+ * {@link java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy} does when saturated; this could not be timed and
+ * throws a {@link RejectedExecutionException}.</li>
  * </ul>
  *
  * <p>The executor service is neither created nor shut down by this class. Instances are thread-safe.</p>
@@ -61,43 +69,154 @@ import org.apache.commons.jexl3.internal.Script;
  */
 public class JexlExecutor {
 
+    /**
+     * Creates and calls a script callable; creating it evaluates the module pragmas, which must also be timed.
+     */
+    private static final class Task implements Callable<Object> {
+
+        /** Creates the script callable. */
+        private final Supplier<Callable<Object>> supplier;
+
+        /** The thread submitting this task. */
+        private final Thread submitter = Thread.currentThread();
+
+        /** Released when this task is done or will never run. */
+        private final CountDownLatch done = new CountDownLatch(1);
+
+        /** The thread running this task, null if it is not running. */
+        private Thread runner;
+
+        /** The script callable, null till created. */
+        private Callable<Object> callable;
+
+        /** Whether this task was interrupted. */
+        private boolean interrupted;
+
+        /**
+         * Creates a task.
+         *
+         * @param supplier The supplier of the script callable
+         */
+        Task(final Supplier<Callable<Object>> supplier) {
+            this.supplier = supplier;
+        }
+
+        /**
+         * Aborts the script; contrary to an interrupt, a Java method can not swallow it.
+         */
+        synchronized void abort() {
+            if (callable instanceof Script.Callable) {
+                ((Script.Callable) callable).cancel();
+            }
+            interrupt();
+        }
+
+        @Override
+        public Object call() throws Exception {
+            if (submitter == Thread.currentThread()) {
+                throw new RejectedExecutionException("can not time a script run by the submitting thread");
+            }
+            synchronized (this) {
+                if (interrupted) {
+                    // already cancelled, no one is waiting for the result
+                    return null;
+                }
+                runner = Thread.currentThread();
+            }
+            try {
+                final Callable<Object> script = supplier.get();
+                synchronized (this) {
+                    if (interrupted) {
+                        // cancelled whilst evaluating the module pragmas
+                        return null;
+                    }
+                    callable = script;
+                }
+                return script.call();
+            } finally {
+                synchronized (this) {
+                    runner = null;
+                    if (interrupted) {
+                        // the interrupt may have come too late for the script, the thread must not keep it
+                        Thread.interrupted();
+                    }
+                }
+                done.countDown();
+            }
+        }
+
+        /**
+         * Interrupts the thread running the script if any, prevents the script from running otherwise.
+         */
+        synchronized void interrupt() {
+            interrupted = true;
+            if (runner != null) {
+                runner.interrupt();
+            } else {
+                done.countDown();
+            }
+        }
+    }
+
     /** The service running the scripts. */
     private final ExecutorService executor;
 
     /** The maximum duration of an execution in nanoseconds. */
     private final long timeout;
 
+    /** The maximum duration between interrupting and aborting an execution in nanoseconds. */
+    private final long grace;
+
     /**
-     * Creates an executor.
+     * Creates an executor that aborts scripts on timeout, without a grace period.
      *
      * @param executor The service used to run scripts
      * @param timeout The maximum duration of an execution
      * @throws IllegalArgumentException if the timeout is not positive
+     * @throws ArithmeticException if the timeout exceeds {@link Long#MAX_VALUE} nanoseconds
      */
     public JexlExecutor(final ExecutorService executor, final Duration timeout) {
+        this(executor, timeout, Duration.ZERO);
+    }
+
+    /**
+     * Creates an executor that interrupts scripts on timeout, then aborts those still running after a grace period.
+     *
+     * @param executor The service used to run scripts
+     * @param timeout The maximum duration of an execution
+     * @param grace The maximum duration an interrupted script has to terminate before being aborted, may be zero
+     * @throws IllegalArgumentException if the timeout is not positive or the grace period is negative
+     * @throws ArithmeticException if any duration exceeds {@link Long#MAX_VALUE} nanoseconds
+     */
+    public JexlExecutor(final ExecutorService executor, final Duration timeout, final Duration grace) {
         this.executor = Objects.requireNonNull(executor, "executor");
         this.timeout = Objects.requireNonNull(timeout, "timeout").toNanos();
         if (this.timeout <= 0) {
             throw new IllegalArgumentException("timeout must be positive: " + timeout);
         }
+        this.grace = Objects.requireNonNull(grace, "grace").toNanos();
+        if (this.grace < 0) {
+            throw new IllegalArgumentException("grace must not be negative: " + grace);
+        }
     }
 
     /**
-     * Submits a callable and waits for its result, cancelling it on timeout or if the calling thread is interrupted.
+     * Submits a script and waits for its result, cancelling it on timeout or if the calling thread is interrupted.
      *
      * @param info The script information
-     * @param callable The script callable
+     * @param supplier The supplier of the script callable
      * @return The script result
      */
-    private Object call(final JexlInfo info, final Callable<Object> callable) {
-        final Future<Object> future = executor.submit(callable);
+    private Object call(final JexlInfo info, final Supplier<Callable<Object>> supplier) {
+        final Task task = new Task(supplier);
+        final Future<Object> future = executor.submit(task);
         try {
             return future.get(timeout, TimeUnit.NANOSECONDS);
         } catch (final TimeoutException xtimeout) {
-            cancel(callable, future);
+            cancel(task, future);
             throw new JexlException.Timeout(info, Duration.ofNanos(timeout));
         } catch (final InterruptedException xinterrupt) {
-            cancel(callable, future);
+            cancel(task, future);
             Thread.currentThread().interrupt();
             throw new JexlException.Cancel(info, "execution cancelled");
         } catch (final ExecutionException xexec) {
@@ -113,17 +232,26 @@ public class JexlExecutor {
     }
 
     /**
-     * Cancels an execution.
-     * <p>Interrupting unblocks Java calls but can be swallowed by those; the soft cancel can not. Both are needed.</p>
+     * Cancels a task, interrupting it then aborting it if it is still running after the grace period.
      *
-     * @param callable The script callable
-     * @param future The script future
+     * @param task The task
+     * @param future The future of that task
      */
-    private static void cancel(final Callable<Object> callable, final Future<Object> future) {
-        if (callable instanceof Script.Callable) {
-            ((Script.Callable) callable).cancel();
+    private void cancel(final Task task, final Future<Object> future) {
+        // the task interrupts its own thread since a future only does it once, if at all
+        future.cancel(false);
+        if (grace > 0) {
+            task.interrupt();
+            try {
+                if (task.done.await(grace, TimeUnit.NANOSECONDS)) {
+                    return;
+                }
+            } catch (final InterruptedException xinterrupt) {
+                // no longer waiting
+                Thread.currentThread().interrupt();
+            }
         }
-        future.cancel(true);
+        task.abort();
     }
 
     /**
@@ -139,7 +267,7 @@ public class JexlExecutor {
      */
     public Object evaluate(final JexlExpression expression, final JexlContext context) {
         final JexlInfo info = expression instanceof JexlScript ? JexlInfo.from((JexlScript) expression) : null;
-        return call(info, expression.callable(context));
+        return call(info, () -> expression.callable(context));
     }
 
     /**
@@ -155,6 +283,6 @@ public class JexlExecutor {
      * @throws java.util.concurrent.RejectedExecutionException if the executor service does not accept the script
      */
     public Object execute(final JexlScript script, final JexlContext context, final Object... args) {
-        return call(JexlInfo.from(script), script.callable(context, args));
+        return call(JexlInfo.from(script), () -> script.callable(context, args));
     }
 }

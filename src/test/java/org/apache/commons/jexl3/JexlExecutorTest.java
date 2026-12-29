@@ -25,11 +25,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.commons.jexl3.internal.Script;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,12 +48,35 @@ import org.junit.jupiter.api.Test;
 class JexlExecutorTest extends JexlTestCase {
 
     /** Methods that make cancelling a script harder. */
-    public static class Hostile {
+    public static class Hostile implements AutoCloseable {
+        volatile boolean cleaned;
+        volatile boolean closed;
+
+        public void cancelled(final JexlScript script) {
+            final Script.Callable callable = (Script.Callable) script.callable(null);
+            callable.cancel();
+            assertThrows(JexlException.Cancel.class, callable::call);
+        }
+
+        public void clean() {
+            cleaned = true;
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            Thread.sleep(10);
+            closed = true;
+        }
+
         public Object fail(final boolean error) {
             if (error) {
                 throw new AssertionError("fail");
             }
             throw new IllegalStateException("fail");
+        }
+
+        public Object run(final JexlExecutor timed, final JexlScript script) {
+            return timed.execute(script, null);
         }
 
         public void sleep(final long ms) throws InterruptedException {
@@ -70,6 +101,19 @@ class JexlExecutorTest extends JexlTestCase {
 
         public void timeout(final JexlExecutor timed, final JexlScript script) {
             assertThrows(JexlException.Timeout.class, () -> timed.execute(script, null));
+        }
+    }
+
+    /** A namespace whose close() returns once interrupted, leaving the interrupt pending. */
+    public static class Lingering {
+        public void close() {
+            while (!Thread.currentThread().isInterrupted()) {
+                Thread.yield();
+            }
+        }
+
+        public int value() {
+            return 42;
         }
     }
 
@@ -121,6 +165,8 @@ class JexlExecutorTest extends JexlTestCase {
         assertThrows(NullPointerException.class, () -> new JexlExecutor(service, null));
         assertThrows(IllegalArgumentException.class, () -> new JexlExecutor(service, Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> new JexlExecutor(service, Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class, () -> new JexlExecutor(service, LONG, null));
+        assertThrows(IllegalArgumentException.class, () -> new JexlExecutor(service, LONG, Duration.ofMillis(-1)));
     }
 
     @Test
@@ -140,6 +186,20 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testCallerRuns() {
+        final ExecutorService saturated = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new SynchronousQueue<>(),
+                new ThreadPoolExecutor.CallerRunsPolicy());
+        try {
+            final CountDownLatch latch = new CountDownLatch(1);
+            saturated.submit(() -> latch.await(30, TimeUnit.SECONDS));
+            final JexlExecutor timed = new JexlExecutor(saturated, SHORT);
+            assertThrows(RejectedExecutionException.class, () -> timed.execute(JEXL.createScript("while (true);"), null));
+        } finally {
+            saturated.shutdownNow();
+        }
+    }
+
+    @Test
     void testError() {
         final JexlExecutor timed = new JexlExecutor(service, LONG);
         final JexlEngine jexl = new JexlBuilder().strict(true).silent(false).create();
@@ -154,10 +214,144 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testForkJoinPool() throws Exception {
+        // cancelling a future of this pool does not interrupt its thread
+        final ExecutorService pool = new ForkJoinPool(1);
+        try {
+            final JexlScript script = JEXL.createScript("try { h.sleep(60000) } finally { h.clean() }", "h");
+            final Hostile aborted = new Hostile();
+            assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(pool, SHORT).execute(script, null, aborted));
+            final Hostile interrupted = new Hostile();
+            assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(pool, SHORT, LONG).execute(script, null, interrupted));
+            assertFalse(aborted.cleaned);
+            assertTrue(interrupted.cleaned);
+        } finally {
+            pool.shutdown();
+        }
+        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testGrace() {
+        final String[] sources = {
+            "try (let r = h) { while (true); } finally { h.sleep(10); h.clean() }",
+            "try (let r = h) { h.sleep(60000) } finally { h.sleep(10); h.clean() }",
+            "try (let r = h) { (() -> { while (true); })() } finally { h.sleep(10); h.clean() }",
+            "(() -> { try (let r = h) { h.sleep(60000) } finally { h.sleep(10); h.clean() } })()"
+        };
+        final JexlExecutor abort = new JexlExecutor(service, SHORT);
+        final JexlExecutor grace = new JexlExecutor(service, SHORT, LONG);
+        final JexlExecutor idle = new JexlExecutor(service, LONG);
+        for (final String src : sources) {
+            final JexlScript script = JEXL.createScript(src, "h");
+            // the caller waits for the interrupted script
+            final Hostile interrupted = new Hostile();
+            assertThrows(JexlException.Timeout.class, () -> grace.execute(script, null, interrupted), src);
+            assertTrue(interrupted.closed, src);
+            assertTrue(interrupted.cleaned, src);
+            // resources are closed even when aborting
+            final Hostile aborted = new Hostile();
+            assertThrows(JexlException.Timeout.class, () -> abort.execute(script, null, aborted), src);
+            assertEquals(42, idle.execute(JEXL.createScript("42"), null), src);
+            assertTrue(aborted.closed, src);
+            assertFalse(aborted.cleaned, src);
+        }
+    }
+
+    @Test
+    void testGraceExpired() {
+        final String[] sources = {
+            "try { while (true); } finally { while (true); }",
+            "try { while (true); } finally { h.sleep(60000) }",
+            "(() -> { try { h.sleep(60000) } finally { h.sleepQuietly(60000); while (true); } })()",
+            "(() -> { while (true) { h.sleepQuietly(60000) } })()"
+        };
+        final JexlExecutor grace = new JexlExecutor(service, SHORT, SHORT);
+        final JexlExecutor idle = new JexlExecutor(service, LONG);
+        for (final String src : sources) {
+            final JexlScript script = JEXL.createScript(src, "h");
+            assertThrows(JexlException.Timeout.class, () -> grace.execute(script, null, new Hostile()), src);
+            // the only thread is available again
+            assertEquals(42, idle.execute(JEXL.createScript("42"), null), src);
+        }
+    }
+
+    @Test
+    void testGraceModule() {
+        // the interrupted module terminates normally, the script must not be executed
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createAll()).cancellable(false).create();
+        final JexlScript script = jexl.createScript("#pragma jexl.module.m \"() -> { while (true); }\"\nh.clean()", "h");
+        final Hostile target = new Hostile();
+        assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(service, SHORT, LONG).execute(script, null, target));
+        assertFalse(target.cleaned);
+    }
+
+    @Test
+    void testGraceNotStarted() throws Exception {
+        // the only thread is busy, the script never runs and there is nothing to wait for
+        final CountDownLatch latch = new CountDownLatch(1);
+        service.submit(() -> latch.await(60, TimeUnit.SECONDS));
+        final Hostile target = new Hostile();
+        final JexlExecutor grace = new JexlExecutor(service, SHORT, Duration.ofMinutes(5));
+        final long start = System.nanoTime();
+        assertThrows(JexlException.Timeout.class, () -> grace.execute(JEXL.createScript("h.clean()", "h"), null, target));
+        assertTrue(System.nanoTime() - start < LONG.toNanos());
+        latch.countDown();
+        assertEquals(42, new JexlExecutor(service, LONG).execute(JEXL.createScript("42"), null));
+        assertFalse(target.cleaned);
+    }
+
+    @Test
+    void testInterruptCleared() throws Exception {
+        // namespaces are closed after the script, an interrupt then comes too late; the thread does not keep it
+        final JexlContext.NamespaceFunctor functor = context -> new Lingering();
+        final JexlEngine jexl = new JexlBuilder().namespaces(Collections.singletonMap("ns", functor)).create();
+        final CompletableFuture<Boolean> interrupted = new CompletableFuture<>();
+        final ExecutorService pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+            @Override
+            protected void afterExecute(final Runnable task, final Throwable failure) {
+                interrupted.complete(Thread.currentThread().isInterrupted());
+            }
+        };
+        try {
+            final JexlScript script = jexl.createScript("ns:value()");
+            assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(pool, SHORT).execute(script, null));
+            assertFalse(interrupted.get(10, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void testModule() {
+        // the module is evaluated before the script
+        final JexlEngine jexl = new JexlBuilder().features(JexlFeatures.createAll()).create();
+        final JexlScript script = jexl.createScript("#pragma jexl.module.m \"() -> { while (true); }\"\n42");
+        assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(service, SHORT).execute(script, null));
+        // the only thread is available again
+        assertEquals(42, new JexlExecutor(service, LONG).execute(JEXL.createScript("42"), null));
+    }
+
+    @Test
     void testNested() {
         // the timeout cancels the inner script, not the one calling it
         final JexlScript script = JEXL.createScript("h.timeout(timed, () -> { while (true); }); 42", "h", "timed");
         assertEquals(42, script.execute(null, new Hostile(), new JexlExecutor(service, SHORT)));
+    }
+
+    @Test
+    void testNestedCancelled() {
+        // the inner script is cancelled before being called, the one calling it is not
+        final JexlScript script = JEXL.createScript("h.cancelled(() -> { while (true); }); 42", "h");
+        assertEquals(42, new JexlExecutor(service, Duration.ofSeconds(5)).execute(script, null, new Hostile()));
+    }
+
+    @Test
+    void testNestedSwallowed() {
+        // the timeout goes through a lambda, it does not cancel the script calling it
+        final JexlScript script = JEXL.createScript("h.swallow(() -> { h.run(timed, s) }); 42", "h", "timed", "s");
+        final JexlScript forever = JEXL.createScript("while (true);");
+        assertEquals(42, script.execute(null, new Hostile(), new JexlExecutor(service, SHORT), forever));
     }
 
     @Test

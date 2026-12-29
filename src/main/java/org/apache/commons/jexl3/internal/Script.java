@@ -70,7 +70,9 @@ public class Script implements JexlScript, JexlExpression {
         }
 
         /**
-         * Soft cancel the execution.
+         * Aborts the execution.
+         * <p>Cancelling the outermost script also aborts the lambdas and scripts it is calling. Contrary to an
+         * interrupt, this prevents the finally blocks from being executed.</p>
          *
          * @return true if cancel was successful, false otherwise
          */
