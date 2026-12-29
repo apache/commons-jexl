@@ -30,6 +30,7 @@ import java.io.Writer;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -45,7 +46,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.commons.jexl3.internal.Script;
+import org.apache.commons.jexl3.internal.introspection.Uberspect;
 import org.apache.commons.jexl3.introspection.JexlMethod;
+import org.apache.commons.jexl3.introspection.JexlPropertyGet;
+import org.apache.commons.jexl3.introspection.JexlUberspect;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -283,6 +287,21 @@ class JexlExecutorTest extends JexlTestCase {
 
         public int value() {
             return 42;
+        }
+    }
+
+    /** Its properties are interrupted. */
+    public static class Interrupted {
+        public Object get(final String name) throws InterruptedException {
+            throw new InterruptedException(name);
+        }
+
+        public boolean isBusy() throws InterruptedException {
+            throw new InterruptedException();
+        }
+
+        public void set(final String name, final Object value) throws InterruptedException {
+            throw new InterruptedException(name);
         }
     }
 
@@ -744,6 +763,59 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testInterruptProperty() {
+        // the context ignores or wraps the interruption
+        for (final boolean strict : new boolean[] {true, false}) {
+            final JexlEngine jexl = new JexlBuilder().strict(strict).cancellable(true).create();
+            final JexlContext context = new ObjectContext<>(jexl, new Interrupted());
+            for (final String src : new String[] {"return busy", "return duck", "duck = 1; 7", "try { busy } catch (let e) { }; 7"}) {
+                final JexlScript script = jexl.createScript(src);
+                final JexlException.Cancel xcancel = assertThrows(JexlException.Cancel.class, () -> script.execute(context), src);
+                assertEquals(0, xcancel.getSuppressed().length, src);
+                assertFalse(Thread.interrupted(), src);
+            }
+        }
+    }
+
+    @Test
+    void testInterruptPropertyGet() {
+        // a property that is not read by reflection
+        final JexlPropertyGet getter = new JexlPropertyGet() {
+            @Override
+            public Object invoke(final Object obj) throws Exception {
+                throw new InterruptedException();
+            }
+
+            @Override
+            public boolean isCacheable() {
+                return false;
+            }
+
+            @Override
+            public boolean tryFailed(final Object rval) {
+                return rval == JexlEngine.TRY_FAILED;
+            }
+
+            @Override
+            public Object tryInvoke(final Object obj, final Object key) {
+                return JexlEngine.TRY_FAILED;
+            }
+        };
+        final JexlUberspect uberspect = new Uberspect(null, JexlUberspect.JEXL_STRATEGY) {
+            @Override
+            public JexlPropertyGet getPropertyGet(final List<PropertyResolver> resolvers, final Object obj, final Object identifier) {
+                return getter;
+            }
+        };
+        for (final boolean strict : new boolean[] {true, false}) {
+            final JexlEngine jexl = new JexlBuilder().uberspect(uberspect).strict(strict).cancellable(true).create();
+            final JexlScript script = jexl.createScript("try { o.value } catch (let e) { }; 7", "o");
+            assertThrows(JexlException.Cancel.class, () -> script.execute(null, new Object()));
+            assertFalse(Thread.interrupted());
+        }
+    }
+
+    @Test
     void testInterruptNested() throws Exception {
         // a callable called by a script does not consume the interrupt that must also cancel that script
         final JexlEngine jexl = new JexlBuilder().cancellable(true).create();
@@ -751,6 +823,10 @@ class JexlExecutorTest extends JexlTestCase {
         assertCancelled("nested", () -> script.execute(null, new Hostile()));
         final JexlScript swallow = jexl.createScript("h.swallow(() -> { h.deferred(() -> { while (true); }) }); 7", "h");
         assertCancelled("swallowed", () -> swallow.execute(null, new Hostile()));
+        // the script is cancelled even if the method swallows the cancellation of the lambda
+        final JexlScript property = jexl.createScript("h.swallow(() -> { o.busy }); 7", "h", "o");
+        assertThrows(JexlException.Cancel.class, () -> property.execute(null, new Hostile(), new Interrupted()));
+        assertFalse(Thread.interrupted());
         // when not cancellable, it returns null and does not keep the interrupt
         final JexlEngine lenient = new JexlBuilder().cancellable(false).create();
         final JexlScript interrupted = lenient.createScript("h.interrupt(); 3", "h");

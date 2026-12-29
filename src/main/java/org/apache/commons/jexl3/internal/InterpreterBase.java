@@ -485,14 +485,17 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
-     * Creates the cancellation that replaces a failure occurring in a cancelled script.
+     * Creates the cancellation that replaces what a cancelled script was about to throw.
      * <p>A Java method may throw its own exception when interrupted.</p>
      *
      * @param node The script or expression node
-     * @param failure The failure, suppressed by the cancellation
+     * @param failure The exception, suppressed by the cancellation unless it already is one
      * @return The exception to throw
      */
     static JexlException.Cancel cancellation(final JexlNode node, final RuntimeException failure) {
+        if (failure instanceof JexlException.Cancel) {
+            return (JexlException.Cancel) failure;
+        }
         final JexlInfo info = failure instanceof JexlException ? ((JexlException) failure).getInfo() : null;
         final JexlException.Cancel xcancel =
             new JexlException.Cancel(info != null ? info : node.jexlInfo(), "execution cancelled");
@@ -766,18 +769,6 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
-     * Creates the exception that cancels a script when a call throws an InterruptedException.
-     * <p>That exception clears the interrupt; this restores it so the calling interpreters are cancelled as well.</p>
-     *
-     * @param node The node being evaluated, may be null
-     * @return The exception to throw
-     */
-    static JexlException.Cancel interrupted(final JexlNode node) {
-        Thread.currentThread().interrupt();
-        return new JexlException.Cancel(node);
-    }
-
-    /**
      * Checks whether a failure is due to an interruption of the current thread, which must cancel the script.
      *
      * @param failure The failure, may be null
@@ -792,6 +783,7 @@ public abstract class InterpreterBase extends ParserVisitor {
 
     /**
      * Cancels the script if a failure is due to a cancellation or an interruption, does nothing otherwise.
+     * <p>An InterruptedException clears the interrupt; this restores it so the calling interpreters are cancelled as well.</p>
      *
      * @param node The node being evaluated, may be null
      * @param failure The failure, may be null
@@ -803,7 +795,8 @@ public abstract class InterpreterBase extends ParserVisitor {
             throw (JexlException.Cancel) cause;
         }
         if (isInterruption(cause)) {
-            throw interrupted(node);
+            Thread.currentThread().interrupt();
+            throw new JexlException.Cancel(node);
         }
     }
 
@@ -816,12 +809,10 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return A JexlException that will be thrown
      */
     protected JexlException invocationException(final JexlNode node, final String methodName, final Throwable xany) {
+        rethrowCancel(node, xany);
         final Throwable cause = xany.getCause();
         if (cause instanceof JexlException) {
             return (JexlException) cause;
-        }
-        if (cause instanceof InterruptedException || xany instanceof InterruptedException) {
-            return interrupted(node);
         }
         return new JexlException(node, methodName, xany);
     }

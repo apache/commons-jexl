@@ -841,28 +841,20 @@ public class Interpreter extends InterpreterBase {
             }
         } catch (final JexlException.Return xreturn) {
             return xreturn.getValue();
-        } catch (final JexlException.Cancel xcancel) {
-            cancel = true;
-            if (isCancellable()) {
-                throw xcancel.clean();
-            }
-        } catch (final JexlException xjexl) {
-            if (isCancellable() && isCancelled()) {
-                cancel = true;
-                throw cancellation(node, xjexl).clean();
-            }
-            if (!isSilent()) {
-                throw xjexl.clean();
-            }
-            if (logger.isWarnEnabled()) {
-                logger.warn(xjexl.getMessage(), xjexl.getCause());
-            }
         } catch (final RuntimeException xany) {
-            if (isCancellable() && isCancelled()) {
-                cancel = true;
-                throw cancellation(node, xany).clean();
+            // a cancelled script always throws a cancellation, whatever it was about to throw
+            cancel = xany instanceof JexlException.Cancel || isCancellable() && isCancelled();
+            if (cancel) {
+                if (isCancellable()) {
+                    throw cancellation(node, xany).clean();
+                }
+            } else if (!(xany instanceof JexlException)) {
+                throw xany;
+            } else if (!isSilent()) {
+                throw ((JexlException) xany).clean();
+            } else if (logger.isWarnEnabled()) {
+                logger.warn(xany.getMessage(), xany.getCause());
             }
-            throw xany;
         } finally {
             // clean functors at top level
             if (fp == 0) {
