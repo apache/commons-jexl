@@ -173,6 +173,36 @@ public abstract class LongRange implements Collection<Long> {
     }
 
     /**
+     * Checks whether a value is an integral number within boundaries.
+     *
+     * @param min The lower boundary
+     * @param max The upper boundary
+     * @param o The value
+     * @return true if the value is a number equal to an integer between min and max (inclusive), false otherwise
+     */
+    static boolean contains(final long min, final long max, final Object o) {
+        if (!(o instanceof Number)) {
+            return false;
+        }
+        final long v;
+        try {
+            if (o instanceof BigInteger) {
+                v = ((BigInteger) o).longValueExact();
+            } else if (o instanceof BigDecimal) {
+                v = ((BigDecimal) o).longValueExact();
+            } else if (o instanceof Double || o instanceof Float) {
+                v = new BigDecimal(((Number) o).doubleValue()).longValueExact();
+            } else {
+                v = ((Number) o).longValue();
+            }
+        } catch (final ArithmeticException | NumberFormatException xnumber) {
+            // not an integer, NaN or infinite
+            return false;
+        }
+        return min <= v && v <= max;
+    }
+
+    /**
      * Creates a range, ascending or descending depending on boundaries order.
      *
      * @param from The lower inclusive boundary
@@ -220,25 +250,7 @@ public abstract class LongRange implements Collection<Long> {
 
     @Override
     public boolean contains(final Object o) {
-        if (o instanceof BigInteger) {
-            final BigInteger v = (BigInteger) o;
-            return v.compareTo(BigInteger.valueOf(min)) >= 0 && v.compareTo(BigInteger.valueOf(max)) <= 0;
-        }
-        if (o instanceof BigDecimal || o instanceof Double || o instanceof Float) {
-            try {
-                final BigDecimal v = o instanceof BigDecimal ? (BigDecimal) o : new BigDecimal(o.toString());
-                return v.stripTrailingZeros().scale() <= 0
-                        && v.compareTo(BigDecimal.valueOf(min)) >= 0
-                        && v.compareTo(BigDecimal.valueOf(max)) <= 0;
-            } catch (final NumberFormatException e) {
-                return false;
-            }
-        }
-        if (o instanceof Number) {
-            final long v = ((Number) o).longValue();
-            return min <= v && v <= max;
-        }
-        return false;
+        return contains(min, max, o);
     }
 
     @Override
