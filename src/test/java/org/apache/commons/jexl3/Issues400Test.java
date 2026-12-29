@@ -1604,4 +1604,21 @@ public class Issues400Test {
         assertEquals("second", jexl.createScript("l.1", "l").execute(null, list));
         assertThrows(JexlException.Property.class, () -> jexl.createScript("l.4294967297", "l").execute(null, list));
     }
+
+    @Test
+    void test488() {
+        final JexlEngine jexl = new JexlBuilder().create();
+        for (final String value : new String[] {"1", "2", "1L", "2.0", "2.0f", "1H", "2.0B"}) {
+            assertEquals(true, jexl.createScript(value + " =~ (1..2)").execute(null), value);
+            assertEquals(true, jexl.createScript(value + " =~ (1..4294967296)").execute(null), value);
+        }
+        // neither truncated nor wrapped
+        for (final String value : new String[] {"0", "-0.5", "0.5", "1.5", "1.5f", "1.5B", "1.0e300B", "18446744073709551617H", "'1'"}) {
+            assertEquals(false, jexl.createScript(value + " =~ (1..2)").execute(null), value);
+            assertEquals(false, jexl.createScript(value + " =~ (1..4294967296)").execute(null), value);
+        }
+        assertEquals(false, jexl.createScript("4294967297 =~ (1..2)").execute(null));
+        // 2^63 as a double is above Long.MAX_VALUE
+        assertEquals(false, jexl.createScript("9223372036854775808.0 =~ (1..9223372036854775807)").execute(null));
+    }
 }
