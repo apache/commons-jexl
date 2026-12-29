@@ -822,8 +822,8 @@ public class JexlArithmetic {
         final boolean strictCast = isStrict(operator);
         if (left != null && right != null) {
             try {
-                // a BigDecimal can not hold an infinity, compare those as double
-                if ((left instanceof BigDecimal || right instanceof BigDecimal) && !isInfinite(left) && !isInfinite(right)) {
+                // a BigDecimal can not hold an infinity or NaN, compare those as double
+                if ((left instanceof BigDecimal || right instanceof BigDecimal) && !isNotFinite(left) && !isNotFinite(right)) {
                     final BigDecimal l = toBigDecimal(strictCast, left);
                     final BigDecimal r = toBigDecimal(strictCast, right);
                     return l.compareTo(r);
@@ -1146,13 +1146,13 @@ public class JexlArithmetic {
     }
 
     /**
-     * Is Object an infinite floating point number.
+     * Is Object an infinite or NaN floating point number.
      *
      * @param o Object to be analyzed.
-     * @return true if it is an infinite Float or Double.
+     * @return true if it is an infinite or NaN Float or Double.
      */
-    private boolean isInfinite(final Object o) {
-        return isFloatingPoint(o) && Double.isInfinite(((Number) o).doubleValue());
+    private boolean isNotFinite(final Object o) {
+        return isFloatingPoint(o) && !Double.isFinite(((Number) o).doubleValue());
     }
 
     /**

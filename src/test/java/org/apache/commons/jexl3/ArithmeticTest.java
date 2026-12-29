@@ -1640,6 +1640,21 @@ class ArithmeticTest extends JexlTestCase {
     }
 
     @Test
+    void testCompareBigDecimalWithNaN() {
+        final JexlArithmetic jexla = new JexlArithmetic(true);
+        for (final Object nan : new Object[] {Double.NaN, Float.NaN}) {
+            // same as any other number
+            for (final Object zero : new Object[] {0, 0.0d, BigInteger.ZERO, BigDecimal.ZERO}) {
+                final String msg = zero.getClass() + ", " + nan.getClass();
+                assertFalse(jexla.equals(zero, nan), msg);
+                assertFalse(jexla.equals(nan, zero), msg);
+                assertTrue(jexla.greaterThan(zero, nan), msg);
+                assertTrue(jexla.lessThan(nan, zero), msg);
+            }
+        }
+    }
+
+    @Test
     void testInfiniteArithmetic() {
         final Map<String, Object> ns = new HashMap<>();
         ns.put("math", Math.class);
