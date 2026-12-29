@@ -17,6 +17,8 @@
 package org.apache.commons.jexl3.internal;
 
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
@@ -216,8 +218,22 @@ public abstract class IntegerRange implements Collection<Integer> {
 
     @Override
     public boolean contains(final Object o) {
+        if (o instanceof BigInteger) {
+            final BigInteger v = (BigInteger) o;
+            return v.compareTo(BigInteger.valueOf(min)) >= 0 && v.compareTo(BigInteger.valueOf(max)) <= 0;
+        }
+        if (o instanceof BigDecimal || o instanceof Double || o instanceof Float) {
+            try {
+                final BigDecimal v = o instanceof BigDecimal ? (BigDecimal) o : new BigDecimal(o.toString());
+                return v.stripTrailingZeros().scale() <= 0
+                        && v.compareTo(BigDecimal.valueOf(min)) >= 0
+                        && v.compareTo(BigDecimal.valueOf(max)) <= 0;
+            } catch (final NumberFormatException e) {
+                return false;
+            }
+        }
         if (o instanceof Number) {
-            final long v = ((Number) o).intValue();
+            final long v = ((Number) o).longValue();
             return min <= v && v <= max;
         }
         return false;
