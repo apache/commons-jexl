@@ -1021,4 +1021,17 @@ class LexicalTest {
         final String sft1 = ft1.toString();
         assertNotEquals(sff0, sft1);
     }
+
+    @Test
+    void testClearSymbolsInvokesCallbackOncePerConst() {
+        final LexicalScope scope = new LexicalScope();
+        scope.addSymbol(0);
+        scope.addConstant(0);
+        scope.addSymbol(5);
+        scope.addConstant(5);
+        scope.addSymbol(10);
+        final List<Integer> cleaned = new ArrayList<>();
+        scope.clearSymbols(cleaned::add);
+        assertEquals(Arrays.asList(0, 5, 10), cleaned);
+    }
 }

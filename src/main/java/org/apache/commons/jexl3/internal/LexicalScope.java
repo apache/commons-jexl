@@ -45,7 +45,7 @@ public class LexicalScope {
     /**
      * Bitmask for symbols.
      */
-    protected static final long SYMBOL_MASK = (1L << BITS_PER_SYMBOL - 1) - 1; // 3, as 1+2, 2 bits
+    protected static final long SYMBOL_MASK = (1L << BITS_PER_SYMBOL) - 1; // 3, as 1+2, 2 bits
 
     /**
      * Number of symbols.
