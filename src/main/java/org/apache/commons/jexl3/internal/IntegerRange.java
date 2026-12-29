@@ -216,11 +216,7 @@ public abstract class IntegerRange implements Collection<Integer> {
 
     @Override
     public boolean contains(final Object o) {
-        if (o instanceof Number) {
-            final long v = ((Number) o).intValue();
-            return min <= v && v <= max;
-        }
-        return false;
+        return LongRange.contains(min, max, o);
     }
 
     @Override
