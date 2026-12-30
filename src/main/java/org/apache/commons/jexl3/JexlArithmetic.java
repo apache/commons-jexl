@@ -822,13 +822,15 @@ public class JexlArithmetic {
         final boolean strictCast = isStrict(operator);
         if (left != null && right != null) {
             try {
-                // a BigDecimal can not hold an infinity or NaN, compare those as double
-                if ((left instanceof BigDecimal || right instanceof BigDecimal) && !isNotFinite(left) && !isNotFinite(right)) {
+                // a NaN or an infinity can only be compared as a double
+                final boolean nonFinite = isNonFinite(left) || isNonFinite(right);
+                if (!nonFinite && (left instanceof BigDecimal || right instanceof BigDecimal)) {
                     final BigDecimal l = toBigDecimal(strictCast, left);
                     final BigDecimal r = toBigDecimal(strictCast, right);
                     return l.compareTo(r);
                 }
-                if (isFloatingPoint(left) || isFloatingPoint(right)) {
+                // as for the other operators, a BigInteger and a floating point number are compared as double
+                if (nonFinite || isFloatingPoint(left) || isFloatingPoint(right)) {
                     final double lhs = toDouble(strictCast, left);
                     final double rhs = toDouble(strictCast, right);
                     if (Double.isNaN(lhs)) {
@@ -1146,13 +1148,19 @@ public class JexlArithmetic {
     }
 
     /**
-     * Is Object an infinite or NaN floating point number.
+     * Checks whether a value is a floating point number that is NaN or infinite.
      *
-     * @param o Object to be analyzed.
-     * @return true if it is an infinite or NaN Float or Double.
+     * @param o The value
+     * @return true if o is a NaN or infinite Float or Double, false otherwise
      */
-    private boolean isNotFinite(final Object o) {
-        return isFloatingPoint(o) && !Double.isFinite(((Number) o).doubleValue());
+    private static boolean isNonFinite(final Object o) {
+        if (o instanceof Double) {
+            return !Double.isFinite((Double) o);
+        }
+        if (o instanceof Float) {
+            return !Float.isFinite((Float) o);
+        }
+        return false;
     }
 
     /**
