@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
@@ -1620,5 +1621,49 @@ public class Issues400Test {
         assertEquals(false, jexl.createScript("4294967297 =~ (1..2)").execute(null));
         // 2^63 as a double is above Long.MAX_VALUE
         assertEquals(false, jexl.createScript("9223372036854775808.0 =~ (1..9223372036854775807)").execute(null));
+    }
+
+    @Test
+    void test490() {
+        final JexlEngine jexl = new JexlBuilder().create();
+        // a BigInteger and a floating point number are compared as double
+        assertEquals(false, jexl.createScript("3H == 3.7").execute(null));
+        assertEquals(true, jexl.createScript("3H < 3.7").execute(null));
+        assertEquals(true, jexl.createScript("3.7 > 3H").execute(null));
+        assertEquals(true, jexl.createScript("3H == 3.0").execute(null));
+        assertEquals(true, jexl.createScript("9223372036854775807 + 1 < 1.0E300").execute(null));
+        // a NaN or an infinity can only be compared as a double
+        for (final String big : new String[] {"0H", "18446744073709551617H", "0B", "1.0e300B"}) {
+            assertEquals(false, jexl.createScript(big + " == NaN").execute(null), big);
+            assertEquals(false, jexl.createScript("NaN == " + big).execute(null), big);
+            assertEquals(true, jexl.createScript(big + " != NaN").execute(null), big);
+            assertEquals(true, jexl.createScript(big + " < inf", "inf").execute(null, Double.POSITIVE_INFINITY), big);
+            assertEquals(true, jexl.createScript(big + " > inf", "inf").execute(null, Double.NEGATIVE_INFINITY), big);
+            assertEquals(false, jexl.createScript(big + " == inf", "inf").execute(null, Float.POSITIVE_INFINITY), big);
+        }
+    }
+
+    public static class Arg491 {
+        private boolean cleaned;
+
+        public void clean() {
+            cleaned = true;
+        }
+
+        public boolean isCleaned() {
+            return cleaned;
+        }
+    }
+
+    @Test
+    void test491() throws Exception {
+        // a callable that failed keeps its arguments when called again
+        final JexlEngine jexl = new JexlBuilder().create();
+        final JexlScript script = jexl.createScript("if (!h.cleaned) { throw 'first' }; 42", "h");
+        final Arg491 target = new Arg491();
+        final Callable<Object> callable = script.callable(null, target);
+        assertThrows(JexlException.class, callable::call);
+        target.clean();
+        assertEquals(42, callable.call());
     }
 }
