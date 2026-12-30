@@ -952,6 +952,15 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testNestedAborted() {
+        // aborting a timed script also aborts the deferred callables it calls
+        final JexlScript script = JEXL.createScript("h.deferred(() -> { try { while (true); } finally { while (true); } })", "h");
+        assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(service, SHORT).execute(script, null, new Hostile()));
+        // the only thread is available again
+        assertEquals(42, new JexlExecutor(service, Duration.ofSeconds(5)).execute(JEXL.createScript("42"), null));
+    }
+
+    @Test
     void testNestedCancelled() {
         // the inner script is cancelled before being called, the one calling it is not
         final JexlScript script = JEXL.createScript("h.cancelled(() -> { while (true); }); 42", "h");

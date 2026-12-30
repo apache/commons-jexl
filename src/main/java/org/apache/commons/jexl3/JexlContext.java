@@ -82,8 +82,8 @@ public interface JexlContext {
      * interrupting script interpreter threads.
      * </p>
      * <p>
-     * Setting the flag aborts the script. Cancelling the outermost script also aborts the lambdas and scripts it is
-     * calling. Contrary to an interrupt, this prevents the finally blocks from being executed.
+     * Setting the flag aborts the script, including the lambdas and scripts it is calling. Contrary to an interrupt,
+     * this prevents the finally blocks from being executed.
      * </p>
      *
      * @since 3.2

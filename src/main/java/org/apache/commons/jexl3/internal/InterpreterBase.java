@@ -335,11 +335,54 @@ public abstract class InterpreterBase extends ParserVisitor {
     /** Cache executors. */
     protected final boolean cache;
 
-    /** Cancellation support. */
-    protected final AtomicBoolean cancelled;
+    /**
+     * The cancellation flag of an interpreter, linked to the one of its caller.
+     * <p>Cancelling an interpreter aborts it and the ones it calls. A link references a flag, not an interpreter,
+     * so that a callable kept after its call does not retain the interpreters that called it.</p>
+     */
+    static final class Cancellation {
+        /** The flag, the one of the context cancellation handle if any. */
+        final AtomicBoolean flag;
 
-    /** The cancellation flag of the outermost interpreter, seen by all those it calls. */
-    protected AtomicBoolean aborted;
+        /** The cancellation of the caller, null if this is the outermost interpreter. */
+        private Cancellation caller;
+
+        /**
+         * Creates a cancellation.
+         *
+         * @param flag The flag, a new one if null
+         */
+        Cancellation(final AtomicBoolean flag) {
+            this.flag = flag != null ? flag : new AtomicBoolean();
+        }
+
+        /**
+         * Links this cancellation to the one of the caller, once.
+         * <p>The template interpreter re-enters interpret(), the link must never be to itself.</p>
+         *
+         * @param cancellation The caller cancellation, may be null
+         */
+        void calledBy(final Cancellation cancellation) {
+            if (caller == null && cancellation != null && cancellation != this) {
+                caller = cancellation;
+            }
+        }
+
+        /**
+         * @return true if this interpreter or one of its callers was cancelled, false otherwise
+         */
+        boolean isAborted() {
+            for (Cancellation cancellation = this; cancellation != null; cancellation = cancellation.caller) {
+                if (cancellation.flag.get()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Cancellation support. */
+    final Cancellation cancelled;
 
     /** The namespace resolver. */
     protected final JexlContext.NamespaceResolver ns;
@@ -386,8 +429,7 @@ public abstract class InterpreterBase extends ParserVisitor {
         if (this.context instanceof JexlContext.CancellationHandle) {
             acancel = ((JexlContext.CancellationHandle) context).getCancellation();
         }
-        this.cancelled = acancel != null ? acancel : new AtomicBoolean();
-        this.aborted = this.cancelled;
+        this.cancelled = new Cancellation(acancel);
         this.functions = options.getNamespaces();
         this.functors = null;
         JexlOperator.Uberspect ops = uberspect.getOperator(arithmetic);
@@ -416,7 +458,6 @@ public abstract class InterpreterBase extends ParserVisitor {
         ns = ii.ns;
         operators = ii.operators;
         cancelled = ii.cancelled;
-        aborted = ii.aborted;
         functions = ii.functions;
         functors = ii.functors;
         fqcnSolver = ii.fqcnSolver;
@@ -470,7 +511,7 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return false if already cancelled, true otherwise
      */
     protected  boolean cancel() {
-        return cancelled.compareAndSet(false, true);
+        return cancelled.flag.compareAndSet(false, true);
     }
 
     /**
@@ -511,7 +552,7 @@ public abstract class InterpreterBase extends ParserVisitor {
      */
     void consumeInterrupt(final Interpreter caller) {
         if (caller == null && Thread.interrupted()) {
-            cancelled.set(true);
+            cancelled.flag.set(true);
         }
     }
 
@@ -528,7 +569,7 @@ public abstract class InterpreterBase extends ParserVisitor {
                 // a pending interrupt could prevent close() from completing, restore it afterwards;
                 // when aborting, keep it since nothing else would interrupt a close() that blocks
                 boolean interrupted = Thread.interrupted();
-                if (interrupted && (cancelled.get() || aborted.get())) {
+                if (interrupted && cancelled.isAborted()) {
                     Thread.currentThread().interrupt();
                 }
                 try {
@@ -825,12 +866,12 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
-     * Checks whether this interpreter execution was cancelled, aborted by its outermost caller or interrupted.
+     * Checks whether this interpreter execution was cancelled, aborted by one of its callers or interrupted.
      *
      * @return true if cancelled, false otherwise
      */
     protected boolean isCancelled() {
-        return cancelled.get() || aborted.get() || Thread.currentThread().isInterrupted();
+        return cancelled.isAborted() || Thread.currentThread().isInterrupted();
     }
 
     /**

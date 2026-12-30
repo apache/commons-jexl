@@ -72,8 +72,8 @@ public class Script implements JexlScript, JexlExpression {
 
         /**
          * Aborts the execution.
-         * <p>Cancelling the outermost script also aborts the lambdas and scripts it is calling. Contrary to an
-         * interrupt, this prevents the finally blocks from being executed.</p>
+         * <p>Cancelling a script also aborts the lambdas and scripts it is calling. Contrary to an interrupt, this
+         * prevents the finally blocks from being executed.</p>
          *
          * @return true if cancel was successful, false otherwise
          */
@@ -134,13 +134,13 @@ public class Script implements JexlScript, JexlExpression {
         @Override
         protected Object interpret() {
             final Interpreter caller = interpreter.putThreadInterpreter(interpreter);
+            if (caller != null) {
+                interpreter.cancelled.calledBy(caller.cancelled);
+            }
             try {
                 final Object value = execute(context, args);
-                // the script is not the outermost one and did not consume the interrupt;
-                // when interrupted, it returns null if it is not cancellable
-                if (value == null && !isCancellable()) {
-                    interpreter.consumeInterrupt(caller);
-                }
+                // the script is not the outermost one and did not consume the interrupt
+                interpreter.consumeInterrupt(caller);
                 return value;
             } catch (final JexlException.Cancel xcancel) {
                 interpreter.consumeInterrupt(caller);

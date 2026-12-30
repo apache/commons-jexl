@@ -63,7 +63,7 @@ class ScriptCallableTest extends JexlTestCase {
                     } catch (final TimeoutException xtimeout) {
                         future.cancel(true);
                     } finally {
-                        executor.shutdown();
+                        executor.shutdownNow();
                     }
 
                 }
@@ -95,6 +95,16 @@ class ScriptCallableTest extends JexlTestCase {
     public static class Interruptible {
         final CountDownLatch started = new CountDownLatch(1);
         volatile boolean cleaned;
+        volatile Script.Callable inner;
+
+        public Object call(final JexlScript script) throws Exception {
+            inner = (Script.Callable) script.callable(null, this);
+            try {
+                return inner.call();
+            } catch (final JexlException.Cancel xcancel) {
+                return null;
+            }
+        }
 
         public void clean() {
             cleaned = true;
@@ -609,6 +619,23 @@ class ScriptCallableTest extends JexlTestCase {
                 assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), () -> source + ", cancellable: " + cancellable);
                 assertFalse(target.cleaned, source);
             }
+        }
+    }
+
+    @Test
+    void testAbortNested() throws Exception {
+        // cancelling a script called by another one aborts its lambdas, not the script calling it
+        final JexlScript script = JEXL.createScript("h.call(s); 42", "h", "s");
+        final JexlScript inner = JEXL.createScript("h.start(); (() -> { while (true); })()", "h");
+        final Interruptible target = new Interruptible();
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            final Future<Object> future = executor.submit(() -> script.execute(null, target, inner));
+            assertTrue(target.started.await(10, TimeUnit.SECONDS));
+            assertTrue(target.inner.cancel());
+            assertEquals(42, future.get(10, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
         }
     }
 

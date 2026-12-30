@@ -256,7 +256,7 @@ public class JexlExecutor {
      * @param context The context
      * @return The result of the evaluation
      * @throws JexlException.Timeout if the evaluation exceeds the timeout
-     * @throws JexlException.Cancel if the calling thread is interrupted or the executor service cancels the evaluation
+     * @throws JexlException.Cancel if the calling thread is interrupted while waiting or the executor service cancels the evaluation
      * @throws JexlException if the evaluation fails
      * @throws java.util.concurrent.RejectedExecutionException if the executor service does not accept the evaluation
      */
@@ -274,7 +274,7 @@ public class JexlExecutor {
      * @param args The script arguments
      * @return The result of the script
      * @throws JexlException.Timeout if the execution exceeds the timeout
-     * @throws JexlException.Cancel if the calling thread is interrupted or the executor service cancels the script
+     * @throws JexlException.Cancel if the calling thread is interrupted while waiting or the executor service cancels the script
      * @throws JexlException if the execution fails
      * @throws java.util.concurrent.RejectedExecutionException if the executor service does not accept the script
      */
