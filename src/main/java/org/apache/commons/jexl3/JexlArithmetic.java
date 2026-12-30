@@ -822,17 +822,15 @@ public class JexlArithmetic {
         final boolean strictCast = isStrict(operator);
         if (left != null && right != null) {
             try {
-                if (left instanceof BigDecimal || right instanceof BigDecimal) {
+                // a NaN or an infinity can only be compared as a double
+                final boolean nonFinite = isNonFinite(left) || isNonFinite(right);
+                if (!nonFinite && (left instanceof BigDecimal || right instanceof BigDecimal)) {
                     final BigDecimal l = toBigDecimal(strictCast, left);
                     final BigDecimal r = toBigDecimal(strictCast, right);
                     return l.compareTo(r);
                 }
-                if (left instanceof BigInteger || right instanceof BigInteger) {
-                    final BigInteger l = toBigInteger(strictCast, left);
-                    final BigInteger r = toBigInteger(strictCast, right);
-                    return l.compareTo(r);
-                }
-                if (isFloatingPoint(left) || isFloatingPoint(right)) {
+                // as for the other operators, a BigInteger and a floating point number are compared as double
+                if (nonFinite || isFloatingPoint(left) || isFloatingPoint(right)) {
                     final double lhs = toDouble(strictCast, left);
                     final double rhs = toDouble(strictCast, right);
                     if (Double.isNaN(lhs)) {
@@ -846,6 +844,11 @@ public class JexlArithmetic {
                         return +1;
                     }
                     return Double.compare(lhs, rhs);
+                }
+                if (left instanceof BigInteger || right instanceof BigInteger) {
+                    final BigInteger l = toBigInteger(strictCast, left);
+                    final BigInteger r = toBigInteger(strictCast, right);
+                    return l.compareTo(r);
                 }
                 if (isNumberable(left) || isNumberable(right)) {
                     final long lhs = toLong(strictCast, left);
@@ -1142,6 +1145,22 @@ public class JexlArithmetic {
      */
     protected boolean isFloatingPoint(final Object o) {
         return o instanceof Float || o instanceof Double;
+    }
+
+    /**
+     * Checks whether a value is a floating point number that is NaN or infinite.
+     *
+     * @param o The value
+     * @return true if o is a NaN or infinite Float or Double, false otherwise
+     */
+    private static boolean isNonFinite(final Object o) {
+        if (o instanceof Double) {
+            return !Double.isFinite((Double) o);
+        }
+        if (o instanceof Float) {
+            return !Float.isFinite((Float) o);
+        }
+        return false;
     }
 
     /**
