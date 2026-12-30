@@ -119,6 +119,10 @@ class ScriptCallableTest extends JexlTestCase {
             return null;
         }
 
+        public boolean isCleaned() {
+            return cleaned;
+        }
+
         public void handle(final JexlScript script) {
             // the script is cancelled through its own handle, not the one calling it
             final JexlContext context = new CancellationContext(new AtomicBoolean(true));
@@ -637,6 +641,17 @@ class ScriptCallableTest extends JexlTestCase {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void testCallableTwice() throws Exception {
+        // a callable that failed keeps its arguments when called again
+        final JexlScript script = JEXL.createScript("if (!h.cleaned) { throw 'first' }; 42", "h");
+        final Interruptible target = new Interruptible();
+        final Callable<Object> callable = script.callable(null, target);
+        assertThrows(JexlException.class, callable::call);
+        target.clean();
+        assertEquals(42, callable.call());
     }
 
     @Test

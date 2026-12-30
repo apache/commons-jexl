@@ -110,8 +110,13 @@ public class LexicalFrame extends LexicalScope {
      * @return The previous frame
      */
     public LexicalFrame pop() {
-        // undefine all symbols
-        clearSymbols(s -> frame.set(s, Scope.UNDEFINED));
+        // undefine all symbols but the arguments, the frame may be executed again
+        final int argc = frame != null ? frame.getScope().getArgCount() : 0;
+        clearSymbols(s -> {
+            if (s >= argc) {
+                frame.set(s, Scope.UNDEFINED);
+            }
+        });
         // restore values of captured symbols that were overwritten
         if (stack != null) {
             while (!stack.isEmpty()) {
