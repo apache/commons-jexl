@@ -58,6 +58,9 @@ import org.apache.commons.jexl3.internal.Script;
  * interrupted.</li>
  * <li>The script may still be terminating when the timeout is thrown; its context should not be reused. If that
  * context is a {@link JexlContext.CancellationHandle}, aborting the script sets its cancellation flag.</li>
+ * <li>Only the scripts and expressions created by a {@link JexlEngine} can be aborted; an implementation of
+ * {@link JexlScript} or {@link JexlExpression} from elsewhere is only interrupted and its timeout carries no
+ * location.</li>
  * <li>The script runs in another thread; the {@link java.lang.ThreadLocal} variables of the caller are not visible.</li>
  * <li>The executor service must not run the script in the submitting thread, as a
  * {@link java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy} does when saturated; this could not be timed and

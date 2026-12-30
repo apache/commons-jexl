@@ -260,6 +260,21 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     /** A writer that gets interrupted. */
+    /** Runs the annotated statements on another thread. */
+    public static class WorkerContext extends MapContext implements JexlContext.AnnotationProcessor {
+        final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+        @Override
+        public Object processAnnotation(final String name, final Object[] args, final Callable<Object> statement) throws Exception {
+            final Future<Object> future = worker.submit(statement);
+            try {
+                return future.get();
+            } finally {
+                future.cancel(true);
+            }
+        }
+    }
+
     public static class HostileWriter extends StringWriter {
         public void print(final Object arg) throws InterruptedException {
             throw new InterruptedException();
@@ -371,6 +386,19 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testAbortAnnotation() throws Exception {
+        // the lambdas called by an annotated statement that another thread runs are aborted with the script
+        final JexlScript script = JEXL.createScript("@worker { (() -> { try { while (true); } finally { while (true); } })() }");
+        final WorkerContext context = new WorkerContext();
+        try {
+            assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(service, SHORT).execute(script, context));
+        } finally {
+            context.worker.shutdown();
+        }
+        assertTrue(context.worker.awaitTermination(10, TimeUnit.SECONDS));
+    }
+
+    @Test
     void testArguments() {
         assertThrows(NullPointerException.class, () -> new JexlExecutor(null, LONG));
         assertThrows(NullPointerException.class, () -> new JexlExecutor(service, null));
@@ -412,9 +440,10 @@ class JexlExecutorTest extends JexlTestCase {
 
     @Test
     void testCloseBlocked() {
-        // a close() that blocks does not keep the thread
+        // a close() that blocks does not keep the thread, even if the body swallowed the interrupt
         final String[] sources = {
             "try (let r = h.closer(60000)) { while (true); }",
+            "try (let r = h.closer(60000)) { h.sleepQuietly(60000); while (true); }",
             "try (let r = h.closer(60000); let s = h.closer(60000)) { while (true); }",
             "(() -> { try (let r = h.closer(60000)) { while (true); } })()"
         };

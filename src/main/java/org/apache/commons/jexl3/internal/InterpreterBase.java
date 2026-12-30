@@ -17,6 +17,7 @@
 package org.apache.commons.jexl3.internal;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -357,15 +358,41 @@ public abstract class InterpreterBase extends ParserVisitor {
         }
 
         /**
-         * Links this cancellation to the one of the caller, once.
-         * <p>The template interpreter re-enters interpret(), the link must never be to itself.</p>
+         * Links this cancellation to the one of the caller for the duration of a call.
+         * <p>An interpreter re-entered by the template interpreter or through the callables it calls keeps its link,
+         * the chain must never become a cycle.</p>
          *
          * @param cancellation The caller cancellation, may be null
+         * @return The previous link, to restore when the call ends
          */
-        void calledBy(final Cancellation cancellation) {
-            if (caller == null && cancellation != null && cancellation != this) {
+        Cancellation calledBy(final Cancellation cancellation) {
+            final Cancellation previous = caller;
+            if (cancellation != null && !cancellation.isCalledBy(this)) {
                 caller = cancellation;
             }
+            return previous;
+        }
+
+        /**
+         * @param cancellation The cancellation to look for
+         * @return true if this cancellation is or is called by the argument, false otherwise
+         */
+        private boolean isCalledBy(final Cancellation cancellation) {
+            for (Cancellation c = this; c != null; c = c.caller) {
+                if (c == cancellation) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Restores the link to the caller when a call ends.
+         *
+         * @param previous The previous link
+         */
+        void restore(final Cancellation previous) {
+            caller = previous;
         }
 
         /**
@@ -566,20 +593,26 @@ public abstract class InterpreterBase extends ParserVisitor {
         if (closeable != null) {
             final JexlMethod mclose = uberspect.getMethod(closeable, "close", EMPTY_PARAMS);
             if (mclose != null) {
-                // a pending interrupt could prevent close() from completing, restore it afterwards;
-                // when aborting, keep it since nothing else would interrupt a close() that blocks
+                // a pending interrupt could prevent close() from completing, restore it afterward;
+                // an aborted script interrupts close() since nothing else would if it blocks
                 boolean interrupted = Thread.interrupted();
-                if (interrupted && cancelled.isAborted()) {
+                final boolean abort = cancelled.isAborted();
+                if (abort) {
                     Thread.currentThread().interrupt();
                 }
                 try {
                     mclose.invoke(closeable, EMPTY_PARAMS);
                 } catch (final Exception xignore) {
-                    interrupted |= isInterruption(xignore);
-                    logger.warn(xignore);
+                    interrupted |= !abort && isInterruption(xignore);
+                    if (!(abort && isInterruption(xignore))) {
+                        logger.warn(xignore);
+                    }
                 } finally {
+                    // the thread leaves as it came, an aborted nested script must not interrupt its caller
                     if (interrupted) {
                         Thread.currentThread().interrupt();
+                    } else if (abort) {
+                        Thread.interrupted();
                     }
                 }
             }
@@ -816,7 +849,9 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return true if the failure is an InterruptedException or a reflective call that threw one, false otherwise
      */
     static boolean isInterruption(final Throwable failure) {
-        final Throwable cause = failure instanceof InvocationTargetException || failure instanceof JexlException.TryFailed
+        final Throwable cause = failure instanceof InvocationTargetException
+            || failure instanceof UndeclaredThrowableException
+            || failure instanceof JexlException.TryFailed
             ? failure.getCause()
             : failure;
         return cause instanceof InterruptedException;

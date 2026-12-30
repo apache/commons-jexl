@@ -45,7 +45,7 @@
             <action dev="henrib" due-to="Claude" type="add" issue="JEXL-476">Add the safeUndefined option (JexlOptions.setSafeUndefined(boolean), JexlBuilder.safeUndefined(boolean)) to restrict safe navigation to null, undefined variables, properties and methods remaining errors; safe access operators treat properties, methods and array accesses alike.</action>
             <action dev="henrib" due-to="Claude" type="add" issue="JEXL-474">Declare antish variable names at parse time through JexlFeatures.antishTest(Predicate), disabling runtime antish resolution; add JexlFeatures.namePatterns(Collection).</action>
             <!-- UPDATE -->
-            <action dev="henrib" type="update" issue="JEXL-487">Interrupting a script executes its finally blocks; cancelling its callable aborts it, including the lambdas and scripts it calls. When cancellable, an interrupted script always throws JexlException.Cancel; the interruption is no longer ignored, wrapped in another exception or caught by the script.</action>
+            <action dev="henrib" type="update" issue="JEXL-487">Interrupting a script executes its finally blocks then terminates it; cancelling it aborts it, including the lambdas and scripts it calls.</action>
             <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>
             <action type="update" dev="ggregory" due-to="Gary Gregory">[test] Bump org.apache.commons:commons-lang3 from 3.21.0 to 3.22.0.</action>
         </release>    

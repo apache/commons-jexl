@@ -134,9 +134,7 @@ public class Script implements JexlScript, JexlExpression {
         @Override
         protected Object interpret() {
             final Interpreter caller = interpreter.putThreadInterpreter(interpreter);
-            if (caller != null) {
-                interpreter.cancelled.calledBy(caller.cancelled);
-            }
+            final InterpreterBase.Cancellation pcancel = interpreter.cancelled.calledBy(caller != null ? caller.cancelled : null);
             try {
                 final Object value = execute(context, args);
                 // the script is not the outermost one and did not consume the interrupt
@@ -146,6 +144,7 @@ public class Script implements JexlScript, JexlExpression {
                 interpreter.consumeInterrupt(caller);
                 throw xcancel;
             } finally {
+                interpreter.cancelled.restore(pcancel);
                 interpreter.putThreadInterpreter(caller);
             }
         }

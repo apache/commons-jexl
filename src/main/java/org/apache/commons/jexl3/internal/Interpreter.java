@@ -79,10 +79,14 @@ public class Interpreter extends InterpreterBase {
         @Override
         public Object call() throws Exception {
             processed = true;
+            // the processor may call this from another thread, the lambdas the statement calls are aborted with it
+            final Interpreter tinter = putThreadInterpreter(Interpreter.this);
             try {
                 return processAnnotation(stmt, index, data);
             } catch (JexlException.Return | JexlException.Break | JexlException.Continue xreturn) {
                 return xreturn;
+            } finally {
+                putThreadInterpreter(tinter);
             }
         }
 
@@ -815,12 +819,13 @@ public class Interpreter extends InterpreterBase {
         JexlContext.ThreadLocal tcontext = null;
         JexlEngine tjexl = null;
         Interpreter tinter = null;
+        Cancellation pcancel = null;
         boolean cancel = false;
         try {
             tinter = putThreadInterpreter(this);
             if (tinter != null) {
                 fp = tinter.fp + 1;
-                cancelled.calledBy(tinter.cancelled);
+                pcancel = cancelled.calledBy(tinter.cancelled);
             }
             if (context instanceof JexlContext.ThreadLocal) {
                 tcontext = jexl.putThreadLocal((JexlContext.ThreadLocal) context);
@@ -883,6 +888,7 @@ public class Interpreter extends InterpreterBase {
             }
             if (tinter != null) {
                 fp = tinter.fp - 1;
+                cancelled.restore(pcancel);
             }
             putThreadInterpreter(tinter);
         }

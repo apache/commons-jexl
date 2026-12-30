@@ -110,6 +110,10 @@ class ScriptCallableTest extends JexlTestCase {
             cleaned = true;
         }
 
+        public Object recall() throws Exception {
+            return inner.call();
+        }
+
         public void close() {
             Thread.currentThread().interrupt();
         }
@@ -117,6 +121,10 @@ class ScriptCallableTest extends JexlTestCase {
         public Object getSlow() throws InterruptedException {
             Thread.sleep(60000);
             return null;
+        }
+
+        public Object invoke(final Callable<Object> callable) throws Exception {
+            return callable.call();
         }
 
         public boolean isCleaned() {
@@ -652,6 +660,33 @@ class ScriptCallableTest extends JexlTestCase {
         assertThrows(JexlException.class, callable::call);
         target.clean();
         assertEquals(42, callable.call());
+    }
+
+    @Test
+    @Timeout(10)
+    void testReentrantCallables() {
+        // callables calling each other re-enter their interpreters: they overflow the stack, they do not hang
+        final JexlContext context = new MapContext();
+        final Interruptible target = new Interruptible();
+        final Callable<Object> c1 = JEXL.createScript("h.invoke(c2)", "h").callable(context, target);
+        final Callable<Object> c2 = JEXL.createScript("h.invoke(c1)", "h").callable(context, target);
+        context.set("c1", c1);
+        context.set("c2", c2);
+        assertThrows(JexlException.StackOverflow.class, c1::call);
+    }
+
+    @Test
+    void testRetryCallable() throws Exception {
+        // a callable that failed and is called again keeps its arguments and follows the script calling it,
+        // not the one that first did
+        final JexlScript inner = JEXL.createScript("if (!h.cleaned) { throw 'first' }; 42", "h");
+        final JexlScript first = JEXL.createScript("try { h.call(s) } catch (let e) { }; 7", "h", "s");
+        final Interruptible target = new Interruptible();
+        final Script.Callable callable = (Script.Callable) first.callable(null, target, inner);
+        assertEquals(7, callable.call());
+        assertTrue(callable.cancel());
+        target.clean();
+        assertEquals(42, JEXL.createScript("h.recall()", "h").execute(null, target));
     }
 
     @Test
