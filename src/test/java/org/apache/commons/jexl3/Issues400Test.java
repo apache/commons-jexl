@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
@@ -1640,5 +1641,29 @@ public class Issues400Test {
             assertEquals(true, jexl.createScript(big + " > inf", "inf").execute(null, Double.NEGATIVE_INFINITY), big);
             assertEquals(false, jexl.createScript(big + " == inf", "inf").execute(null, Float.POSITIVE_INFINITY), big);
         }
+    }
+
+    public static class Arg491 {
+        private boolean cleaned;
+
+        public void clean() {
+            cleaned = true;
+        }
+
+        public boolean isCleaned() {
+            return cleaned;
+        }
+    }
+
+    @Test
+    void test491() throws Exception {
+        // a callable that failed keeps its arguments when called again
+        final JexlEngine jexl = new JexlBuilder().create();
+        final JexlScript script = jexl.createScript("if (!h.cleaned) { throw 'first' }; 42", "h");
+        final Arg491 target = new Arg491();
+        final Callable<Object> callable = script.callable(null, target);
+        assertThrows(JexlException.class, callable::call);
+        target.clean();
+        assertEquals(42, callable.call());
     }
 }
