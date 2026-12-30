@@ -176,4 +176,20 @@ class ArrayLiteralTest extends JexlTestCase {
         final Object o = e.evaluate(jc);
         assertEquals(Integer.valueOf(2), o);
     }
+
+    @Test
+    void testArrayBuilderCreateRespectsAddedCountForUntypedArray() {
+        final org.apache.commons.jexl3.internal.ArrayBuilder builder =
+                new org.apache.commons.jexl3.internal.ArrayBuilder(5);
+        builder.add("a");
+        builder.add(Integer.valueOf(1));
+        final Object[] result = (Object[]) builder.create(false);
+        assertArrayEquals(new Object[] { "a", Integer.valueOf(1) }, result);
+
+        final org.apache.commons.jexl3.internal.ArrayBuilder nullBuilder =
+                new org.apache.commons.jexl3.internal.ArrayBuilder(4);
+        nullBuilder.add(null);
+        final Object[] nullResult = (Object[]) nullBuilder.create(false);
+        assertArrayEquals(new Object[] { null }, nullResult);
+    }
 }

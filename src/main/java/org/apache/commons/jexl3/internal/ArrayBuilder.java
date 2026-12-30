@@ -138,7 +138,7 @@ public class ArrayBuilder implements JexlArithmetic.ArrayBuilder {
         }
         // convert untyped array to the common class if not Object.class
         if (commonClass == null || Object.class.equals(commonClass)) {
-            return untyped.clone();
+            return Arrays.copyOf(untyped, size);
         }
         // if the commonClass is a number, it has an equivalent primitive type, get it
         if (unboxing) {

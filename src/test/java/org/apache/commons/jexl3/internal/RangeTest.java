@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
@@ -140,6 +142,25 @@ class RangeTest extends JexlTestCase {
         assertEquals(Long.MIN_VALUE, descLong.next());
         assertFalse(descLong.hasNext());
         assertThrows(NoSuchElementException.class, descLong::next);
+    }
+
+    @Test
+    void testContainsDoesNotTruncateOrWrap() {
+        final IntegerRange ir = IntegerRange.create(1, 2);
+        assertTrue(ir.contains(1L));
+        assertTrue(ir.contains(2.0d));
+        assertFalse(ir.contains(1.5d));
+        assertFalse(ir.contains(Double.NaN));
+        assertFalse(ir.contains(4294967297L));
+        assertFalse(ir.contains(new BigInteger("4294967297")));
+        assertFalse(ir.contains(new BigDecimal("1.5")));
+        final LongRange lr = LongRange.create(1L, 2L);
+        assertTrue(lr.contains(1));
+        assertTrue(lr.contains(2.0d));
+        assertFalse(lr.contains(1.5d));
+        assertFalse(lr.contains(Double.POSITIVE_INFINITY));
+        assertFalse(lr.contains(new BigInteger("18446744073709551617")));
+        assertFalse(lr.contains(new BigDecimal("1.5")));
     }
 
     @Test void testMisc() {
