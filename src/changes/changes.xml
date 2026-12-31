@@ -31,6 +31,7 @@
             <!-- FIX -->
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-495">JSR-223: a null variable in the global scope is undefined.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-493">Operator overloads of a JexlArithmetic are silently ignored when permissions do not allow them.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-494">JexlConfigLoader enables features disabled by default and ignores unknown keys.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-491">A script callable with parameters cannot be called twice.</action>
             <action dev="henrib" due-to="shridhar raikar" type="fix" issue="JEXL-490">Comparing a BigInteger with a floating point number ignores the fraction.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-489">ArrayBuilder.create() pads untyped arrays with null.</action>

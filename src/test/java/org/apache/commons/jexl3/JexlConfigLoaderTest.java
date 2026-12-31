@@ -25,7 +25,9 @@ import java.util.Collections;
 import java.util.function.Predicate;
 
 import org.apache.commons.jexl3.introspection.JexlUberspect;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -42,6 +44,21 @@ public class JexlConfigLoaderTest {
     /** Permissions example: explicitly allowed by a compose() rule in the YAML. */
     public static class Permitted {
         public String greet(final String name) { return "Hello, " + name; }
+    }
+
+    /** The default features set by other tests. */
+    private JexlFeatures defaultFeatures;
+
+    @BeforeEach
+    void setUp() {
+        defaultFeatures = new JexlBuilder().features();
+        // use the actual defaults
+        JexlBuilder.setDefaultFeatures(null);
+    }
+
+    @AfterEach
+    void tearDown() {
+        JexlBuilder.setDefaultFeatures(defaultFeatures);
     }
 
     private static InputStream yaml(final String content) {
@@ -179,7 +196,9 @@ public class JexlConfigLoaderTest {
             "permissions:\n"
             + "  base: RESTRICTED\n"
             + "  classes:\n"
-            + "    - " + canonical + "\n";
+            + "    - " + canonical + "\n"
+            + "features:\n"
+            + "  newInstance: true\n";
         try (InputStream in = yaml(content)) {
             final JexlEngine engine = JexlConfigLoader.load(in).create();
             final Object result = engine.createScript(
@@ -334,7 +353,6 @@ public class JexlConfigLoaderTest {
 
     @Test
     void testStrategyJexl() throws Exception {
-        // any non-MAP strategy value routes through parseStrategy's else branch → JEXL_STRATEGY
         try (InputStream in = yaml("strategy: JEXL_STRATEGY\n")) {
             Assertions.assertSame(JexlUberspect.JEXL_STRATEGY, JexlConfigLoader.load(in).strategy());
         }
@@ -449,7 +467,7 @@ public class JexlConfigLoaderTest {
 
     @Test
     void testNoPragmasFromYamlAllowsAll() throws Exception {
-        try (InputStream in = yaml("strict: true\n")) {
+        try (InputStream in = yaml("features:\n  pragma: true\n")) {
             final JexlBuilder builder = JexlConfigLoader.load(in);
             Assertions.assertSame(JexlFeatures.TEST_STR_TRUE, builder.features().pragmaTest());
             final JexlScript script = builder.create().createScript("#pragma any.thing 42\n1");
@@ -505,5 +523,122 @@ public class JexlConfigLoaderTest {
         Assertions.assertThrows(JexlException.Feature.class, () -> engine.createScript("#pragma other.good 1\n1"));
         // explicit features use their own pragma test
         Assertions.assertNotNull(engine.createScript(new JexlFeatures(), null, "#pragma other.good 1\n1"));
+    }
+
+    private static JexlFeatures features(final String content) throws Exception {
+        try (InputStream in = yaml(content)) {
+            return JexlConfigLoader.load(in).features();
+        }
+    }
+
+    @Test
+    void testDefaultFeatures494() throws Exception {
+        final JexlFeatures defaults = new JexlBuilder().features();
+        Assertions.assertFalse(defaults.supportsNewInstance());
+        for (final String content : new String[]{"", "strict: true\n", "features:\n", "features:\n  loops: true\n", "---\ncache: 16\n"}) {
+            Assertions.assertEquals(defaults, features(content), content);
+        }
+        Assertions.assertEquals(new JexlFeatures(defaults).annotation(true), features("features:\n  annotation: true\n"));
+        // the migration recipe is the pre-3.7 feature set
+        try (InputStream in = resource("jexl.yaml")) {
+            Assertions.assertEquals(JexlFeatures.createDefault(), JexlConfigLoader.load(in).features());
+        }
+    }
+
+    @Test
+    void testLexical494() throws Exception {
+        final String script = "if (true) { var x = 42; } x";
+        try (InputStream in = yaml("lexical: false\n")) {
+            Assertions.assertEquals(42, JexlConfigLoader.engine(in).createScript(script).execute(null));
+        }
+        try (InputStream in = yaml("lexicalShade: false\n")) {
+            final JexlFeatures features = JexlConfigLoader.load(in).features();
+            Assertions.assertTrue(features.isLexical());
+            Assertions.assertFalse(features.isLexicalShade());
+        }
+        // explicit features prevail
+        Assertions.assertTrue(features("features:\n  lexical: true\nlexical: false\n").isLexical());
+    }
+
+    @Test
+    void testPragmaFeatures494() throws Exception {
+        final String pragmas = "pragmas:\n  - jexl.*\n";
+        final JexlFeatures features = features(pragmas);
+        Assertions.assertTrue(features.supportsPragma());
+        Assertions.assertTrue(features.supportsImportPragma());
+        Assertions.assertTrue(features.supportsNamespacePragma());
+        // explicit features prevail, whatever the order
+        final String disabled = "features:\n  pragma: false\n";
+        Assertions.assertFalse(features(pragmas + disabled).supportsPragma());
+        Assertions.assertFalse(features(disabled + pragmas).supportsPragma());
+        Assertions.assertFalse(features("features:\n  importPragma: false\n" + pragmas).supportsImportPragma());
+    }
+
+    @Test
+    void testSafeUndefined494() throws Exception {
+        for (final boolean flag : new boolean[]{true, false}) {
+            try (InputStream in = yaml("safeUndefined: " + flag + "\n")) {
+                Assertions.assertEquals(flag, JexlConfigLoader.load(in).options().isSafeUndefined());
+            }
+        }
+    }
+
+    @Test
+    void testQuotedValues494() throws Exception {
+        try (InputStream in = yaml("strict: 'false'\npermissions:\n  base: \"SECURE\"\n")) {
+            final JexlBuilder builder = JexlConfigLoader.load(in);
+            Assertions.assertFalse(builder.options().isStrict());
+            Assertions.assertSame(org.apache.commons.jexl3.introspection.JexlPermissions.SECURE, builder.permissions());
+        }
+    }
+
+    @Test
+    void testTrailingSpaces494() throws Exception {
+        try (InputStream in = yaml("--- \nstrict: false \nstrategy: MAP_STRATEGY\t\npermissions: \n  base: 'SECURE' \n")) {
+            final JexlBuilder builder = JexlConfigLoader.load(in);
+            Assertions.assertFalse(builder.options().isStrict());
+            Assertions.assertSame(org.apache.commons.jexl3.introspection.JexlPermissions.SECURE, builder.permissions());
+        }
+    }
+
+    @Test
+    void testInvalid494() throws Exception {
+        // the configuration and what the message must contain
+        final String[][] configs = {
+            {"permisions:\n  base: SECURE\n", "permisions"},
+            {"strct: true\n", "strct"},
+            {"strict:\n", "strict"},
+            {"strict: tru\n", "tru"},
+            {"strict: true\n  safe: true\n", "safe"},
+            {"cache: big\n", "big"},
+            {"strategy: MAP\n", "MAP"},
+            {"permissions: SECURE\n", "permissions"},
+            {"permissions:\n  bases: SECURE\n", "bases"},
+            {"permissions:\n  base: SECUR\n", "SECUR"},
+            {"permissions:\n  base:\n    - SECURE\n", "base"},
+            {"permissions:\n  rules: java.lang.*\n", "rules"},
+            {"permissions:\n  logging:\n    - my.logger\n", "logging"},
+            {"permissions:\n  - SECURE\n", "permissions"},
+            {"permissions:\n  base: SECURE\npermissions:\n  base: NONE\n", "duplicate"},
+            {"permissions:\n  base: SECURE\n  base: NONE\n", "duplicate"},
+            {"permissions:\n  rules:\n    - java.lang.*\n  rules:\n    - java.util.*\n", "duplicate"},
+            {"pragmas:\n  - dlm.*\npragmas: jexl.*\n", "duplicate"},
+            {"features:\n  loop: true\n", "loop"},
+            {"features:\n  loops: 1\n", "1"},
+            {"features:\n  loops:\n", "loops"},
+            {"features:\n  reservedNames: try\n", "reservedNames"},
+            {"arithmetic:\n  class: java.lang.Math\n", "class"},
+            {"arithmetic:\n  strict:\n    - true\n", "strict"},
+            {"namespaces:\n  math:\n    - java.lang.Math\n", "math"},
+            {"imports:\n- java.lang\n", "java.lang"},
+            {"imports:\n  java: java.lang\n", "java"},
+        };
+        for (final String[] config : configs) {
+            try (InputStream in = yaml(config[0])) {
+                final IllegalArgumentException xarg = Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> JexlConfigLoader.load(in), config[0]);
+                Assertions.assertTrue(xarg.getMessage().contains(config[1]), xarg.getMessage());
+            }
+        }
     }
 }
