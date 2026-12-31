@@ -350,7 +350,7 @@ public final class JexlConfigLoader {
                     // a single pattern on the same line
                     putUnique(sections, key, Collections.singletonMap(key, Collections.singletonList(val)));
                 } else {
-                    applyTopLevel(key, val, builder, features);
+                    applyTopLevel(key, val, builder);
                 }
 
             } else {
@@ -504,27 +504,15 @@ public final class JexlConfigLoader {
 
     private static void applyTopLevel(final String key,
                                       final String value,
-                                      final JexlBuilder builder,
-                                      final JexlFeatures features) {
+                                      final JexlBuilder builder) {
         switch (key) {
             case "strict":              builder.strict(parseBool(value)); break;
             case "silent":              builder.silent(parseBool(value)); break;
             case "safe":                builder.safe(parseBool(value)); break;
             case "cancellable":         builder.cancellable(parseBool(value)); break;
             case "antish":              builder.antish(parseBool(value)); break;
-            case "lexical":
-                builder.lexical(parseBool(value));
-                // the feature would override the option
-                if (!parseBool(value)) {
-                    features.lexical(false);
-                }
-                break;
-            case "lexicalShade":
-                builder.lexicalShade(parseBool(value));
-                if (!parseBool(value)) {
-                    features.lexicalShade(false);
-                }
-                break;
+            case "lexical":             builder.lexical(parseBool(value)); break;
+            case "lexicalShade":        builder.lexicalShade(parseBool(value)); break;
             case "strictInterpolation": builder.strictInterpolation(parseBool(value)); break;
             case "safeUndefined":       builder.safeUndefined(parseBool(value)); break;
             case "booleanLogical":      builder.booleanLogical(parseBool(value)); break;

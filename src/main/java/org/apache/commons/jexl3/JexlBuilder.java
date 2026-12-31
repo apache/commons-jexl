@@ -611,6 +611,8 @@ public class JexlBuilder {
 
     /**
      * Sets whether the engine is in lexical mode.
+     * <p>Since the lexical features prevail over this option, disabling it also disables lexical shading and both
+     * features in {@link #features()}.</p>
      *
      * @param flag true means lexical function scope is in effect, false implies non-lexical scoping
      * @return this builder
@@ -618,6 +620,12 @@ public class JexlBuilder {
      */
     public JexlBuilder lexical(final boolean flag) {
         options.setLexical(flag);
+        if (!flag) {
+            options.setLexicalShade(false);
+            if (features != null) {
+                features.lexical(false);
+            }
+        }
         return this;
     }
 
@@ -635,6 +643,8 @@ public class JexlBuilder {
 
     /**
      * Sets whether the engine is in lexical shading mode.
+     * <p>Since the lexical shade feature prevails over this option, disabling it also disables that feature in
+     * {@link #features()}.</p>
      *
      * @param flag true means lexical shading is in effect; false implies no lexical shading
      * @return this builder
@@ -642,6 +652,9 @@ public class JexlBuilder {
      */
     public JexlBuilder lexicalShade(final boolean flag) {
         options.setLexicalShade(flag);
+        if (!flag && features != null) {
+            features.lexicalShade(false);
+        }
         return this;
     }
 
