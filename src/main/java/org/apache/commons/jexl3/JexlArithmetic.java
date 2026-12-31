@@ -58,7 +58,21 @@ import org.apache.commons.logging.Log;
  *
  * Note that the only exception thrown by JexlArithmetic is and must be ArithmeticException.
  *
+ * <p>A derived class overloads an operator by declaring a public method with the name of that operator, as in
+ * {@code public Object multiply(String str, Integer times)}. The permissions of the engine must allow these methods;
+ * the default ones do not. Overloads that are not allowed are ignored and a warning is logged. For instance, for an
+ * arithmetic {@code com.example.StringArithmetic}:</p>
+ * <ul>
+ *   <li>{@code JexlPermissions.SECURE.compose("com.example { +StringArithmetic { multiply(); not(); } }")} only
+ *   allows these two methods</li>
+ *   <li>{@code JexlPermissions.SECURE.compose("com.example { +StringArithmetic {} }")} allows all its public methods</li>
+ * </ul>
+ * <p>Scripts can also call the allowed methods as functions. When overloads are inherited from another derived class,
+ * these rules must allow both classes, as in
+ * {@code com.example { +StringArithmetic {} +DerivedArithmetic {} }}.</p>
+ *
  * @see JexlOperator
+ * @see org.apache.commons.jexl3.introspection.JexlPermissions
  * @since 2.0
  */
 public class JexlArithmetic {

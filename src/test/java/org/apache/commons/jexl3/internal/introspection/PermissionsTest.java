@@ -26,9 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.FileWriter;
+import java.io.StringReader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -37,14 +39,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.jexl3.CaptureLog;
 import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlBuilder;
+import org.apache.commons.jexl3.JexlConfigLoader;
 import org.apache.commons.jexl3.JexlContext;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
 import org.apache.commons.jexl3.JexlScript;
 import org.apache.commons.jexl3.JexlTestCase;
 import org.apache.commons.jexl3.MapContext;
+import org.apache.commons.jexl3.annotations.NoJexl;
 import org.apache.commons.jexl3.internal.introspection.nojexlpackage.Invisible;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
 import org.apache.commons.jexl3.introspection.JexlUberspect;
@@ -821,5 +826,172 @@ class PermissionsTest {
                 assertTrue(exception.getMethod().contains("File"), "FileReader::new should not be allowed");
             }
         }
+    }
+
+    public static class Arithmetic493 extends JexlArithmetic {
+        public Arithmetic493(final boolean strict) {
+            super(strict);
+        }
+
+        // never an overload, whatever the permissions
+        @NoJexl
+        public Object divide(final String left, final String right) {
+            return left + "/" + right;
+        }
+
+        public String hidden() {
+            return "hidden";
+        }
+
+        public Object multiply(final String str, final Integer times) {
+            return String.join("", Collections.nCopies(times, str));
+        }
+
+        public Object not(final String str) {
+            return "not " + str;
+        }
+    }
+
+    public static class Arithmetic493b extends Arithmetic493 {
+        public Arithmetic493b(final boolean strict) {
+            super(strict);
+        }
+    }
+
+    public static class Arithmetic493c extends Arithmetic493 {
+        public Arithmetic493c(final boolean strict) {
+            super(strict);
+        }
+
+        public Object multiply(final StringBuilder str, final Integer times) {
+            return multiply(str.toString(), times);
+        }
+    }
+
+    static class Hidden493 extends JexlArithmetic {
+        Hidden493(final boolean strict) {
+            super(strict);
+        }
+
+        public Object not(final String str) {
+            return "not " + str;
+        }
+    }
+
+    @NoJexl
+    public static class NoJexl493 extends Arithmetic493 {
+        public NoJexl493(final boolean strict) {
+            super(strict);
+        }
+    }
+
+    private static JexlPermissions rule493(final String rule) {
+        return JexlPermissions.SECURE.compose("org.apache.commons.jexl3.internal.introspection { " + rule + " }");
+    }
+
+    /**
+     * Checks which overloads are used and that the ignored ones are reported once.
+     * @param builder the engine builder
+     * @param log the engine log
+     * @param multiply whether multiply is allowed
+     * @param not whether not is allowed
+     * @param hidden whether calling another method is allowed
+     */
+    private static void check493(final JexlBuilder builder, final CaptureLog log, final boolean multiply, final boolean not, final boolean hidden) {
+        final JexlEngine jexl = builder.strict(true).safe(false).create();
+        final JexlScript times = jexl.createScript("'ab' * 2");
+        for (int i = 0; i < 2; ++i) {
+            if (multiply) {
+                assertEquals("abab", times.execute(null));
+            } else {
+                assertThrows(JexlException.class, () -> times.execute(null));
+            }
+            assertEquals(not ? "not x" : false, jexl.createScript("!'x'").execute(null));
+        }
+        final JexlScript call = jexl.createScript("hidden()");
+        if (hidden) {
+            assertEquals("hidden", call.execute(null));
+        } else {
+            assertThrows(JexlException.Method.class, () -> call.execute(null));
+        }
+        final List<String> ignored = new ArrayList<>();
+        if (!multiply) {
+            ignored.add("Arithmetic493.multiply(String, Integer)");
+        }
+        if (!not) {
+            ignored.add("Arithmetic493.not(String)");
+        }
+        assertEquals(ignored.isEmpty() ? 0 : 1, log.count("warn"));
+        if (!ignored.isEmpty()) {
+            assertTrue(log.getCapturedMessages().contains("operator overloads not permitted: " + ignored));
+        }
+    }
+
+    private static void check493(final JexlPermissions permissions, final JexlArithmetic arithmetic,
+                                 final boolean multiply, final boolean not, final boolean hidden) {
+        final CaptureLog log = new CaptureLog();
+        check493(new JexlBuilder().logger(log).permissions(permissions).arithmetic(arithmetic), log, multiply, not, hidden);
+    }
+
+    @Test
+    void testArithmetic493() {
+        final JexlArithmetic arithmetic = new Arithmetic493(true);
+        check493(JexlPermissions.SECURE, arithmetic, false, false, false);
+        check493(JexlPermissions.RESTRICTED, arithmetic, false, false, false);
+        check493(JexlPermissions.UNRESTRICTED, arithmetic, true, true, true);
+        check493(rule493("+PermissionsTest$Arithmetic493 {}"), arithmetic, true, true, true);
+        check493(rule493("+PermissionsTest$Arithmetic493 { multiply(); not(); }"), arithmetic, true, true, false);
+        check493(rule493("+PermissionsTest$Arithmetic493 { multiply(); }"), arithmetic, true, false, false);
+        check493(rule493("+PermissionsTest$Arithmetic493 { -multiply(); }"), arithmetic, false, true, true);
+        check493(new JexlPermissions.ClassPermissions(JexlPermissions.SECURE, Arithmetic493.class), arithmetic, true, true, true);
+        // inherited overloads require both classes
+        final JexlArithmetic derived = new Arithmetic493b(true);
+        check493(rule493("+PermissionsTest$Arithmetic493 {}"), derived, false, false, false);
+        check493(rule493("+PermissionsTest$Arithmetic493b {}"), derived, false, false, false);
+        check493(rule493("+PermissionsTest$Arithmetic493 {} +PermissionsTest$Arithmetic493b {}"), derived, true, true, true);
+    }
+
+    @Test
+    void testArithmetic493Ignored() {
+        // only one of the two multiply is allowed
+        final CaptureLog log = new CaptureLog();
+        final JexlPermissions rule = rule493("+PermissionsTest$Arithmetic493 { not(); } +PermissionsTest$Arithmetic493c {}");
+        JexlEngine jexl = new JexlBuilder().logger(log).permissions(rule).arithmetic(new Arithmetic493c(true)).create();
+        assertEquals("abab", jexl.createScript("x * 2", "x").execute(null, new StringBuilder("ab")));
+        assertEquals(1, log.count("warn"));
+        assertTrue(log.getCapturedMessages().contains("operator overloads not permitted: [Arithmetic493.multiply(String, Integer)]"));
+        // not a public class
+        log.clear();
+        jexl = new JexlBuilder().logger(log).permissions(JexlPermissions.UNRESTRICTED).arithmetic(new Hidden493(true)).create();
+        assertEquals(false, jexl.createScript("!'x'").execute(null));
+        assertEquals(1, log.count("warn"));
+    }
+
+    @Test
+    void testArithmetic493NoJexl() {
+        // excluded by annotation, not by permissions
+        final CaptureLog log = new CaptureLog();
+        final JexlEngine jexl = new JexlBuilder().logger(log).permissions(JexlPermissions.UNRESTRICTED).arithmetic(new NoJexl493(true)).create();
+        assertEquals(false, jexl.createScript("!'x'").execute(null));
+        assertEquals(0, log.count("warn"));
+    }
+
+    @Test
+    void testArithmetic493Uberspect() {
+        // the permissions of the uberspect apply, not those of the builder
+        final CaptureLog log = new CaptureLog();
+        final JexlBuilder builder = new JexlBuilder().permissions(JexlPermissions.UNRESTRICTED).arithmetic(new Arithmetic493(true));
+        check493(builder.uberspect(new Uberspect(log, null, JexlPermissions.SECURE)), log, false, false, false);
+        log.clear();
+        check493(builder.uberspect(new Uberspect(log, null, rule493("+PermissionsTest$Arithmetic493 {}"))), log, true, true, true);
+    }
+
+    @Test
+    void testArithmetic493Yaml() throws Exception {
+        final String yaml = "arithmetic:\n  clazz: " + Arithmetic493.class.getName() + "\npermissions:\n  base: SECURE\n";
+        final String rules = "  rules:\n    - \"org.apache.commons.jexl3.internal.introspection { +PermissionsTest$Arithmetic493 {} }\"\n";
+        final CaptureLog log = new CaptureLog();
+        check493(JexlConfigLoader.load(new StringReader(yaml + rules)).logger(log), log, true, true, true);
+        check493(JexlConfigLoader.load(new StringReader(yaml)).logger(log), log, false, false, false);
     }
 }

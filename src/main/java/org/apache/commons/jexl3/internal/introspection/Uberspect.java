@@ -20,15 +20,19 @@ import java.lang.ref.Reference;
 import java.lang.ref.SoftReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlEngine;
@@ -136,8 +140,41 @@ public class Uberspect implements JexlUberspect {
     }
 
     /**
+     * Checks whether a method of an arithmetic is an actual operator overload.
+     * <p>That is a method neither inherited (declared by the base class) nor overridden (present in the base class).</p>
+     *
+     * @param op The operator
+     * @param method The method
+     * @return true if the method overloads the operator, false otherwise
+     */
+    private static boolean isOverload(final JexlOperator op, final Method method) {
+        if (method.getParameterCount() == op.getArity() && !JexlArithmetic.class.equals(method.getDeclaringClass())) {
+            try {
+                JexlArithmetic.class.getMethod(method.getName(), method.getParameterTypes());
+            } catch (final NoSuchMethodException xmethod) {
+                // method was not found in JexlArithmetic; this is an operator definition
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Describes a method in a warning.
+     *
+     * @param method The method
+     * @return The class, name and parameter types of the method
+     */
+    private static String describe(final Method method) {
+        return Arrays.stream(method.getParameterTypes()).map(Class::getSimpleName)
+            .collect(Collectors.joining(", ", method.getDeclaringClass().getSimpleName() + "." + method.getName() + "(", ")"));
+    }
+
+    /**
      * Computes which operators have an overload implemented in the arithmetic.
      * <p>This is used to speed up resolution and avoid introspection when possible.</p>
+     * <p>Overloads that the introspector does not give access to are ignored and logged as a warning, except those
+     * excluded by a {@link org.apache.commons.jexl3.annotations.NoJexl} annotation.</p>
      *
      * @param arithmetic The arithmetic instance
      * @return The set of overloaded operators
@@ -148,27 +185,31 @@ public class Uberspect implements JexlUberspect {
             final Set<JexlOperator> newOps = EnumSet.noneOf(JexlOperator.class);
             // deal only with derived classes
             if (!JexlArithmetic.class.equals(aclass)) {
+                final Set<String> ignored = new TreeSet<>();
+                final Method[] declared = aclass.getMethods();
                 for (final JexlOperator op : JexlOperator.values()) {
-                    final Method[] methods = getMethods(arithmetic.getClass(), op.getMethodName());
+                    final Set<MethodKey> allowed = new HashSet<>();
+                    final Method[] methods = getMethods(aclass, op.getMethodName());
                     if (methods != null) {
                         for (final Method method : methods) {
-                            final Class<?>[] parms = method.getParameterTypes();
-                            if (parms.length != op.getArity()) {
-                                continue;
-                            }
-                            // filter method that is an actual overload:
-                            // - not inherited (not declared by base class)
-                            // - nor overridden (not present in base class)
-                            if (!JexlArithmetic.class.equals(method.getDeclaringClass())) {
-                                try {
-                                    JexlArithmetic.class.getMethod(method.getName(), method.getParameterTypes());
-                                } catch (final NoSuchMethodException xmethod) {
-                                    // method was not found in JexlArithmetic; this is an operator definition
-                                    newOps.add(op);
-                                }
+                            if (isOverload(op, method)) {
+                                newOps.add(op);
+                                allowed.add(new MethodKey(method));
                             }
                         }
                     }
+                    for (final Method method : declared) {
+                        if (method.getName().equals(op.getMethodName())
+                            && isOverload(op, method)
+                            && !allowed.contains(new MethodKey(method))
+                            && JexlPermissions.UNRESTRICTED.allow(aclass)
+                            && JexlPermissions.UNRESTRICTED.allow(aclass, method)) {
+                            ignored.add(describe(method));
+                        }
+                    }
+                }
+                if (!ignored.isEmpty()) {
+                    logger.warn("operator overloads not permitted: " + ignored);
                 }
             }
             return newOps;
