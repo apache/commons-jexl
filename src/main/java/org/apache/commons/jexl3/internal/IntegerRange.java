@@ -307,8 +307,9 @@ public abstract class IntegerRange implements Collection<Integer> {
     public Object[] toArray() {
         final int size = size();
         final Object[] array = new Object[size];
-        for(int a = 0; a < size; ++a) {
-            array[a] = min + a;
+        int a = 0;
+        for (final Integer value : this) {
+            array[a++] = value;
         }
         return array;
     }
@@ -323,8 +324,9 @@ public abstract class IntegerRange implements Collection<Integer> {
             if (array.length < length) {
                 copy = (T[]) Array.newInstance(ct, length);
             }
-            for (int a = 0; a < length; ++a) {
-                Array.set(copy, a, min + a);
+            int a = 0;
+            for (final Integer value : this) {
+                Array.set(copy, a++, value);
             }
             if (length < copy.length) {
                 copy[length] = null;
