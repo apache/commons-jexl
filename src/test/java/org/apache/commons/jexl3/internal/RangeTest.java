@@ -16,6 +16,7 @@
  */
 package org.apache.commons.jexl3.internal;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -161,6 +162,18 @@ class RangeTest extends JexlTestCase {
         assertFalse(lr.contains(Double.POSITIVE_INFINITY));
         assertFalse(lr.contains(new BigInteger("18446744073709551617")));
         assertFalse(lr.contains(new BigDecimal("1.5")));
+    }
+
+    @Test
+    void testDescendingRangeToArray() {
+        // toArray must follow the iteration order, which is descending here
+        assertArrayEquals(new Object[] {5, 4, 3}, IntegerRange.create(5, 3).toArray());
+        assertArrayEquals(new Integer[] {5, 4, 3}, IntegerRange.create(5, 3).toArray(new Integer[0]));
+        assertArrayEquals(new Object[] {5L, 4L, 3L}, LongRange.create(5L, 3L).toArray());
+        assertArrayEquals(new Long[] {5L, 4L, 3L}, LongRange.create(5L, 3L).toArray(new Long[0]));
+        // ascending ranges are unchanged
+        assertArrayEquals(new Object[] {3, 4, 5}, IntegerRange.create(3, 5).toArray());
+        assertArrayEquals(new Object[] {3L, 4L, 5L}, LongRange.create(3L, 5L).toArray());
     }
 
     @Test void testMisc() {

@@ -341,8 +341,9 @@ public abstract class LongRange implements Collection<Long> {
     public Object[] toArray() {
         final int size = size();
         final Object[] array = new Object[size];
-        for (int a = 0; a < size; ++a) {
-            array[a] = min + a;
+        int a = 0;
+        for (final Long value : this) {
+            array[a++] = value;
         }
         return array;
     }
@@ -357,8 +358,9 @@ public abstract class LongRange implements Collection<Long> {
             if (array.length < length) {
                 copy = (T[]) Array.newInstance(ct, length);
             }
-            for (int a = 0; a < length; ++a) {
-                Array.set(copy, a, min + a);
+            int a = 0;
+            for (final Long value : this) {
+                Array.set(copy, a++, value);
             }
             if (length < copy.length) {
                 copy[length] = null;
