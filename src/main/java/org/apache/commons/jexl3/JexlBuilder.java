@@ -303,6 +303,9 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlArithmetic instance the engine will use.
+     * <p>The operator overloads of a derived arithmetic must be allowed by the permissions of the engine, as any
+     * other method called by a script. Those that are not are ignored and a warning is logged, see
+     * {@link JexlArithmetic}.</p>
      *
      * @param a The arithmetic
      * @return this builder
@@ -753,6 +756,7 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlPermissions instance the engine will use.
+     * <p>These permissions are ignored if an uberspect is set, see {@link #uberspect(JexlUberspect)}.</p>
      *
      * @param p The permissions
      * @return this builder
@@ -914,6 +918,8 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlUberspect instance the engine will use.
+     * <p>An explicit uberspect supersedes the permissions of this builder: its own permissions apply and must allow
+     * the operator overloads of the arithmetic, if any.</p>
      *
      * @param u The uberspect
      * @return this builder
