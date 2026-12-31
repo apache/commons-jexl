@@ -67,3 +67,4 @@ features:
   comparatorNames: true
   ambiguousStatement: false
   ignoreTemplatePrefix: false
+  namespaceInstantiation: true
