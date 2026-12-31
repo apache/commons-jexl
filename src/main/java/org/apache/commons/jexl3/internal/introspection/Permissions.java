@@ -605,19 +605,32 @@ public class Permissions implements JexlPermissions {
             return true;
         }
         // class must not be denied, nor extend a denied class
-        if (deny(clazz)) {
+        if (denyHierarchy(clazz)) {
             return false;
+        }
+        // a class is allowed only by its own package or class-level declaration: there is deliberately no
+        // reach-through via an allowed super-type, which would otherwise expose the whole foreign class.
+        return allowedClass(clazz);
+    }
+
+    /**
+     * Whether a class or one of its super-classes is denied.
+     *
+     * @param clazz The class to check (not null)
+     * @return true if denied
+     */
+    private boolean denyHierarchy(final Class<?> clazz) {
+        if (deny(clazz)) {
+            return true;
         }
         // a subclass of a denied class is also denied; Object (the universal root) is skipped, and the
         // null guard keeps the walk safe when clazz is an interface or Object itself (getSuperclass() null).
         for (Class<?> walk = clazz.getSuperclass(); walk != null && walk != Object.class; walk = walk.getSuperclass()) {
             if (deny(walk)) {
-                return false;
+                return true;
             }
         }
-        // a class is allowed only by its own package or class-level declaration: there is deliberately no
-        // reach-through via an allowed super-type, which would otherwise expose the whole foreign class.
-        return allowedClass(clazz);
+        return false;
     }
 
     /**
@@ -682,7 +695,7 @@ public class Permissions implements JexlPermissions {
         }
         // class must agree
         final Class<?> clazz = ctor.getDeclaringClass();
-        if (deny(clazz)) {
+        if (denyHierarchy(clazz)) {
             return false;
         }
         // check wildcards
@@ -828,6 +841,11 @@ public class Permissions implements JexlPermissions {
         // is clazz annotated with nojexl ?
         final NoJexl nojexl = clazz.getAnnotation(NoJexl.class);
         if (nojexl != null) {
+            return true;
+        }
+        // is its package annotated with nojexl ?
+        final Package pack = clazz.getPackage();
+        if (pack != null && pack.getAnnotation(NoJexl.class) != null) {
             return true;
         }
         final NoJexlPackage njp = packages.get(ClassTool.getPackageName(clazz));
