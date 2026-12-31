@@ -1666,4 +1666,24 @@ public class Issues400Test {
         target.clean();
         assertEquals(42, callable.call());
     }
+
+    @Test
+    void test496() {
+        for (final JexlPermissions permissions : Arrays.asList(JexlPermissions.SECURE, JexlPermissions.RESTRICTED, JexlPermissions.UNRESTRICTED)) {
+            final JexlEngine jexl = new JexlBuilder().permissions(permissions).safe(false).create();
+            assertEquals(42, jexl.createScript("var add = (x, y) -> x + y; var add20 = add.curry(20); add20(22)").execute(null));
+            assertEquals(42, jexl.createScript("var add = (x, y) -> x + y; add.curry(20).curry(22)()").execute(null));
+            assertEquals(42, jexl.createScript("var add = (x, y) -> x + y; add.curry()(20, 22)").execute(null));
+            // a script argument
+            final JexlScript add = jexl.createScript("x + y", "x", "y");
+            assertEquals(42, jexl.createScript("f.curry(20)(22)", "f").execute(null, add));
+            // only on scripts
+            final JexlScript str = jexl.createScript("s.curry(20)", "s");
+            assertThrows(JexlException.Method.class, () -> str.execute(null, "add"));
+        }
+        // other methods remain subject to permissions
+        final JexlEngine jexl = new JexlBuilder().permissions(JexlPermissions.SECURE).safe(false).create();
+        final JexlScript source = jexl.createScript("var f = x -> x; f.getSourceText()");
+        assertThrows(JexlException.Method.class, () -> source.execute(null));
+    }
 }
