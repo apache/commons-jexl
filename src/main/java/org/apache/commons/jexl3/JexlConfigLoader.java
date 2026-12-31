@@ -27,6 +27,7 @@ import java.math.MathContext;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,7 +49,8 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  *
  * <p>The loader understands a simple YAML subset: top-level scalars, one level of section nesting,
  * and list items.  No external YAML library is required.  Inline comments ({@code #} after
- * whitespace), empty lines, and single/double-quoted string values are supported.</p>
+ * whitespace), empty lines, and single/double-quoted string values are supported.  Unknown keys and invalid
+ * values are rejected with an {@link IllegalArgumentException}.</p>
  *
  * <h2>Top-level scalar keys</h2>
  * <p>These map directly to the matching {@link JexlBuilder} setter.  Boolean values accept
@@ -62,6 +64,7 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  * lexical: true        # JexlBuilder.lexical(true)
  * lexicalShade: false  # JexlBuilder.lexicalShade(false)
  * strictInterpolation: false
+ * safeUndefined: true  # JexlBuilder.safeUndefined(true)
  * booleanLogical: false
  * debug: true          # include source location in exceptions
  * cache: 512           # expression cache size (entries)
@@ -93,7 +96,9 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  *
  * <h2>{@code features:} section</h2>
  * <p>Controls which syntactic constructs are available at parse time.  Each key is the name of
- * a {@link JexlFeatures} boolean setter method; unknown keys are silently ignored.</p>
+ * a {@link JexlFeatures} boolean setter method.  An omitted key keeps the default value of a new
+ * {@link JexlBuilder}; as of 3.7, newInstance, sideEffectGlobal, annotation, pragma and namespaceInstantiation
+ * are disabled by default.</p>
  * <pre>
  * features:
  *   # Script structure
@@ -134,6 +139,7 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  *   comparatorNames: true    # allow 'gt', 'lt', 'ge', 'le', 'eq', 'ne' as operator aliases
  *   ambiguousStatement: true # allow statements that are syntactically ambiguous
  *   ignoreTemplatePrefix: false
+ *   namespaceInstantiation: true # instantiate a namespace declared as a class on first use
  *
  *   # Reserved names (list — cannot be used as local variable or parameter names)
  *   reservedNames:
@@ -157,7 +163,8 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  * <h2>{@code namespaces:} section</h2>
  * <p>Maps namespace prefixes to fully-qualified class names.  The class is loaded and passed to
  * {@link JexlBuilder#namespaces(java.util.Map)}.  Its static (or instance) methods become
- * callable as {@code prefix:methodName(args)} from scripts.</p>
+ * callable as {@code prefix:methodName(args)} from scripts; instance methods require the
+ * {@code namespaceInstantiation} feature.</p>
  * <pre>
  * namespaces:
  *   math: java.lang.Math          # math:abs(-1) etc.
@@ -166,7 +173,8 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  *
  * <h2>{@code imports:} section</h2>
  * <p>A list of package or class names passed to {@link JexlBuilder#imports(java.util.Collection)}.
- * Imported packages allow unqualified class names in {@code new(...)} and type references.</p>
+ * Imported packages allow unqualified class names in {@code new(...)}, which requires the {@code newInstance}
+ * feature, and type references.</p>
  * <pre>
  * imports:
  *   - java.lang
@@ -181,7 +189,8 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  * Scripts declaring a pragma whose key matches no pattern fail to parse with a
  * {@link JexlException.Feature}.  The section is an allow-list: when present with no items, no pragma is
  * allowed; when absent, all pragmas are allowed (subject to the {@code pragma}, {@code importPragma} and
- * {@code namespacePragma} features).  The list applies to JEXL's own pragmas too: {@code jexl.options},
+ * {@code namespacePragma} features).  The section enables these three features, unless the {@code features:}
+ * section disables them.  The list applies to JEXL's own pragmas too: {@code jexl.options},
  * {@code jexl.import}, {@code jexl.namespace.*} and {@code jexl.module.*} must be listed to be allowed.
  * A single pattern may also be written inline
  * ({@code pragmas: dlm.*}); entries that are not {@code - pattern} items, or flow-style lists, are
@@ -235,6 +244,7 @@ import org.apache.commons.jexl3.introspection.JexlUberspect;
  *   comparatorNames: true
  *   ambiguousStatement: false
  *   ignoreTemplatePrefix: false
+ *   namespaceInstantiation: true
  *
  * namespaces:
  *   math: java.lang.Math
@@ -270,7 +280,7 @@ public final class JexlConfigLoader {
      */
     public static JexlBuilder load(final Reader reader) throws IOException {
         final JexlBuilder builder = new JexlBuilder();
-        final JexlFeatures features = new JexlFeatures();
+        final JexlFeatures features = builder.features();
         parse(reader instanceof BufferedReader ? (BufferedReader) reader
             : new BufferedReader(reader), builder, features);
         return builder.features(features);
@@ -298,6 +308,7 @@ public final class JexlConfigLoader {
     private static void parse(final BufferedReader reader,
                               final JexlBuilder builder,
                               final JexlFeatures features) throws IOException {
+        final Map<String, Map<String, Object>> sections = new LinkedHashMap<>();
         String section = null;
         Map<String, Object> sectionData = null;
         List<String> currentList = null;
@@ -305,22 +316,22 @@ public final class JexlConfigLoader {
 
         for (String raw; (raw = reader.readLine()) != null; ) {
             final int indent = leadingSpaces(raw);
-            final String stripped = ltrim(raw);
+            final String stripped = rtrim(ltrim(raw));
             if (stripped.isEmpty() || stripped.charAt(0) == '#') {
                 continue;
             }
             final String line = stripComment(stripped);
-            if (line.isEmpty()) {
+            // document markers are ignored
+            if (line.isEmpty() || "---".equals(line) || "...".equals(line)) {
                 continue;
             }
 
             if (indent == 0) {
-                // back to top level — flush any open section
+                // back to top level — close any open section
                 if (section != null) {
                     if (currentList != null && currentListKey != null) {
-                        sectionData.put(currentListKey, currentList);
+                        putUnique(sectionData, currentListKey, currentList);
                     }
-                    flushSection(section, sectionData, builder, features);
                     section = null;
                     sectionData = null;
                     currentList = null;
@@ -329,22 +340,23 @@ public final class JexlConfigLoader {
 
                 final int colon = line.indexOf(':');
                 final String key = colon < 0 ? line : rtrim(line.substring(0, colon));
-                final String val = colon < 0 ? "" : ltrim(line.substring(colon + 1));
+                final String val = colon < 0 ? "" : unquote(ltrim(line.substring(colon + 1)));
 
                 if (val.isEmpty()) {
                     section = key;
                     sectionData = new LinkedHashMap<>();
+                    putUnique(sections, section, sectionData);
                 } else if ("pragmas".equals(key)) {
                     // a single pattern on the same line
-                    features.pragmaTest(parsePragmaPatterns(Collections.singletonList(unquote(val))));
+                    putUnique(sections, key, Collections.singletonMap(key, Collections.singletonList(val)));
                 } else {
-                    applyTopLevel(key, val, builder);
+                    applyTopLevel(key, val, builder, features);
                 }
 
             } else {
                 // inside a section
                 if (section == null) {
-                    continue;
+                    throw new IllegalArgumentException("unexpected '" + line + "'");
                 }
 
                 if (line.charAt(0) == '-') {
@@ -358,35 +370,38 @@ public final class JexlConfigLoader {
                 } else {
                     final int colon = line.indexOf(':');
                     final String key = colon < 0 ? line : rtrim(line.substring(0, colon));
-                    final String val = colon < 0 ? "" : ltrim(line.substring(colon + 1));
+                    final String val = colon < 0 ? "" : unquote(ltrim(line.substring(colon + 1)));
 
                     if (val.isEmpty()) {
                         // nested list-key start (e.g. "rules:")
                         if (currentList != null && currentListKey != null) {
-                            sectionData.put(currentListKey, currentList);
+                            putUnique(sectionData, currentListKey, currentList);
                         }
                         currentListKey = key;
                         currentList = new ArrayList<>();
                     } else {
                         // scalar within section — close any pending list first
                         if (currentList != null && currentListKey != null) {
-                            sectionData.put(currentListKey, currentList);
+                            putUnique(sectionData, currentListKey, currentList);
                             currentList = null;
                             currentListKey = null;
                         }
-                        sectionData.put(key, val);
+                        putUnique(sectionData, key, val);
                     }
                 }
             }
         }
 
-        // flush the last section
-        if (section != null) {
-            if (currentList != null && currentListKey != null) {
-                sectionData.put(currentListKey, currentList);
-            }
-            flushSection(section, sectionData, builder, features);
+        // close the last section
+        if (section != null && currentList != null && currentListKey != null) {
+            putUnique(sectionData, currentListKey, currentList);
         }
+        // pragmas enable features, apply them before the explicit features
+        final Map<String, Object> pragmas = sections.remove("pragmas");
+        if (pragmas != null) {
+            flushSection("pragmas", pragmas, builder, features);
+        }
+        sections.forEach((name, data) -> flushSection(name, data, builder, features));
     }
 
     // =========================================================================
@@ -412,6 +427,7 @@ public final class JexlConfigLoader {
                 applyFeatures(data, features);
                 break;
             case "imports": {
+                checkKeys(section, data, section);
                 final Object list = data.get(section);
                 if (list instanceof List) {
                     builder.imports((List<String>) list);
@@ -428,28 +444,89 @@ public final class JexlConfigLoader {
                 }
                 // an allow-list: a section with no items allows no pragma
                 final Object list = data.get(section);
-                features.pragmaTest(parsePragmaPatterns(list instanceof List
-                    ? (List<String>) list
-                    : Collections.emptyList()));
+                features.pragma(true).importPragma(true).namespacePragma(true)
+                    .pragmaTest(parsePragmaPatterns(list instanceof List
+                        ? (List<String>) list
+                        : Collections.emptyList()));
                 break;
             }
             default:
-                break;
+                throw new IllegalArgumentException("unknown section '" + section + "'");
         }
+    }
+
+    /**
+     * Puts a value in a map, a key can only be defined once.
+     */
+    private static <T> void putUnique(final Map<String, T> map, final String key, final T value) {
+        if (map.put(key, value) != null) {
+            throw new IllegalArgumentException("duplicate '" + key + "'");
+        }
+    }
+
+    /**
+     * Checks that a section only contains known keys.
+     */
+    private static void checkKeys(final String section, final Map<String, Object> data, final String... known) {
+        for (final String key : data.keySet()) {
+            if (!Arrays.asList(known).contains(key)) {
+                throw new IllegalArgumentException(section + ": unknown key '" + key + "'");
+            }
+        }
+    }
+
+    /**
+     * Gets a scalar from a section.
+     *
+     * @return The value, null if the key is absent
+     */
+    private static String scalar(final String section, final Map<String, Object> data, final String key) {
+        final Object value = data.get(key);
+        if (value != null && !(value instanceof String)) {
+            throw new IllegalArgumentException(section + ": expects a value for '" + key + "'");
+        }
+        return (String) value;
+    }
+
+    /**
+     * Gets a list from a section.
+     *
+     * @return The list, empty if the key is absent
+     */
+    @SuppressWarnings("unchecked")
+    private static List<String> list(final String section, final Map<String, Object> data, final String key) {
+        final Object value = data.get(key);
+        if (value != null && !(value instanceof List)) {
+            throw new IllegalArgumentException(section + ": expects a list for '" + key + "'");
+        }
+        return value == null ? Collections.emptyList() : (List<String>) value;
     }
 
     private static void applyTopLevel(final String key,
                                       final String value,
-                                      final JexlBuilder builder) {
+                                      final JexlBuilder builder,
+                                      final JexlFeatures features) {
         switch (key) {
             case "strict":              builder.strict(parseBool(value)); break;
             case "silent":              builder.silent(parseBool(value)); break;
             case "safe":                builder.safe(parseBool(value)); break;
             case "cancellable":         builder.cancellable(parseBool(value)); break;
             case "antish":              builder.antish(parseBool(value)); break;
-            case "lexical":             builder.lexical(parseBool(value)); break;
-            case "lexicalShade":        builder.lexicalShade(parseBool(value)); break;
+            case "lexical":
+                builder.lexical(parseBool(value));
+                // the feature would override the option
+                if (!parseBool(value)) {
+                    features.lexical(false);
+                }
+                break;
+            case "lexicalShade":
+                builder.lexicalShade(parseBool(value));
+                if (!parseBool(value)) {
+                    features.lexicalShade(false);
+                }
+                break;
             case "strictInterpolation": builder.strictInterpolation(parseBool(value)); break;
+            case "safeUndefined":       builder.safeUndefined(parseBool(value)); break;
             case "booleanLogical":      builder.booleanLogical(parseBool(value)); break;
             case "debug":               builder.debug(parseBool(value)); break;
             case "cache":               builder.cache(parseInt(value)); break;
@@ -459,31 +536,36 @@ public final class JexlConfigLoader {
             case "charset":             builder.charset(Charset.forName(value)); break;
             case "strategy":            builder.strategy(parseStrategy(value)); break;
             default:
-                break;
+                throw new IllegalArgumentException("unexpected '" + key + ": " + value + "'");
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static void applyPermissions(final Map<String, Object> data,
                                          final JexlBuilder builder) {
-        final Object baseVal = data.get("base");
+        checkKeys("permissions", data, "base", "rules", "classes", "logging");
+        final String baseVal = scalar("permissions", data, "base");
         // absent or "NONE" → deny-everything base (build from scratch with rules/classes)
         JexlPermissions perms = "UNRESTRICTED".equals(baseVal) ? JexlPermissions.UNRESTRICTED
             : "SECURE".equals(baseVal) ? JexlPermissions.SECURE
             : "RESTRICTED".equals(baseVal) ? JexlPermissions.RESTRICTED
             : JexlPermissions.NONE;
-        final Object rules = data.get("rules");
-        if (rules instanceof List && !((List<?>) rules).isEmpty()) {
-            final List<String> ruleList = (List<String>) rules;
-            perms = perms.compose(ruleList.toArray(new String[0]));
+        if (perms == JexlPermissions.NONE && baseVal != null && !"NONE".equals(baseVal)) {
+            throw new IllegalArgumentException("permissions: unknown base '" + baseVal + "'");
         }
-        final Object classes = data.get("classes");
-        if (classes instanceof List && !((List<?>) classes).isEmpty()) {
-            perms = new JexlPermissions.ClassPermissions(perms, (List<String>) classes);
+        final List<String> rules = list("permissions", data, "rules");
+        if (!rules.isEmpty()) {
+            perms = perms.compose(rules.toArray(new String[0]));
+        }
+        final List<String> classes = list("permissions", data, "classes");
+        if (!classes.isEmpty()) {
+            perms = new JexlPermissions.ClassPermissions(perms, classes);
         }
         // optional logging wrapper, outermost so it reports the effective decisions;
         // a String value names the logger, a bare "logging:" uses the default logger
         final Object logging = data.get("logging");
+        if (logging instanceof List && !((List<?>) logging).isEmpty()) {
+            throw new IllegalArgumentException("permissions: expects a value for 'logging'");
+        }
         if (logging != null) {
             final String name = logging instanceof String ? (String) logging : "";
             perms = name.isEmpty() ? perms.logging() : perms.logging(name);
@@ -494,14 +576,13 @@ public final class JexlConfigLoader {
     private static void applyNamespaces(final Map<String, Object> data,
                                         final JexlBuilder builder) {
         final Map<String, Object> ns = new LinkedHashMap<>(data.size());
-        for (final Map.Entry<String, Object> e : data.entrySet()) {
-            if (e.getValue() instanceof String) {
-                try {
-                    ns.put(e.getKey(), Class.forName((String) e.getValue()));
-                } catch (final ClassNotFoundException ex) {
-                    throw new IllegalArgumentException(
-                        "namespace class not found: " + e.getValue(), ex);
-                }
+        for (final String key : data.keySet()) {
+            final String className = scalar("namespaces", data, key);
+            try {
+                ns.put(key, Class.forName(className));
+            } catch (final ClassNotFoundException ex) {
+                throw new IllegalArgumentException(
+                    "namespace class not found: " + className, ex);
             }
         }
         if (!ns.isEmpty()) {
@@ -511,10 +592,11 @@ public final class JexlConfigLoader {
 
     private static void applyArithmetic(final Map<String, Object> data,
                                         final JexlBuilder builder) {
+        checkKeys("arithmetic", data, "clazz", "strict", "mathContext", "mathScale");
         final String className = data.containsKey("clazz")
-            ? (String) data.get("clazz")
+            ? scalar("arithmetic", data, "clazz")
             : JexlArithmetic.class.getName();
-        final boolean astrict = !data.containsKey("strict") || parseBool((String) data.get("strict"));
+        final boolean astrict = !data.containsKey("strict") || parseBool(scalar("arithmetic", data, "strict"));
         final Class<?> clazz;
         try {
             clazz = Class.forName(className);
@@ -524,9 +606,9 @@ public final class JexlConfigLoader {
         try {
             if (data.containsKey("mathContext")) {
                 final MathContext mc = (MathContext)
-                    MathContext.class.getField((String) data.get("mathContext")).get(null);
+                    MathContext.class.getField(scalar("arithmetic", data, "mathContext")).get(null);
                 final int scale = data.containsKey("mathScale")
-                    ? parseInt((String) data.get("mathScale"))
+                    ? parseInt(scalar("arithmetic", data, "mathScale"))
                     : -1;
                 builder.arithmetic((JexlArithmetic) clazz
                     .getConstructor(boolean.class, MathContext.class, int.class)
@@ -542,20 +624,17 @@ public final class JexlConfigLoader {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static void applyFeatures(final Map<String, Object> data,
                                       final JexlFeatures features) {
-        for (final Map.Entry<String, Object> e : data.entrySet()) {
-            final String key = e.getKey();
-            final Object val = e.getValue();
-            if ("reservedNames".equals(key) && val instanceof List) {
-                features.reservedNames((List<String>) val);
-            } else if (val instanceof String) {
+        for (final String key : data.keySet()) {
+            if ("reservedNames".equals(key)) {
+                features.reservedNames(list("features", data, key));
+            } else {
                 try {
                     final Method m = JexlFeatures.class.getMethod(key, boolean.class);
-                    m.invoke(features, parseBool((String) val));
-                } catch (final NoSuchMethodException ignored) {
-                    // unknown feature key — skip
+                    m.invoke(features, parseBool(scalar("features", data, key)));
+                } catch (final NoSuchMethodException ex) {
+                    throw new IllegalArgumentException("features: unknown key '" + key + "'", ex);
                 } catch (final IllegalAccessException | InvocationTargetException ex) {
                     throw new IllegalArgumentException("cannot set feature " + key, ex);
                 }
@@ -568,9 +647,12 @@ public final class JexlConfigLoader {
     // =========================================================================
 
     private static JexlUberspect.ResolverStrategy parseStrategy(final String name) {
-        return "MAP_STRATEGY".equals(name)
-            ? JexlUberspect.MAP_STRATEGY
-            : JexlUberspect.JEXL_STRATEGY;
+        switch (name) {
+            case "JEXL_STRATEGY": return JexlUberspect.JEXL_STRATEGY;
+            case "MAP_STRATEGY":  return JexlUberspect.MAP_STRATEGY;
+            default:
+                throw new IllegalArgumentException("unknown strategy '" + name + "'");
+        }
     }
 
     /**
@@ -591,7 +673,13 @@ public final class JexlConfigLoader {
     }
 
     private static boolean parseBool(final String s) {
-        return "true".equalsIgnoreCase(s) || "yes".equalsIgnoreCase(s) || "on".equalsIgnoreCase(s);
+        if ("true".equalsIgnoreCase(s) || "yes".equalsIgnoreCase(s) || "on".equalsIgnoreCase(s)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(s) || "no".equalsIgnoreCase(s) || "off".equalsIgnoreCase(s)) {
+            return false;
+        }
+        throw new IllegalArgumentException("not a boolean '" + s + "'");
     }
 
     private static int parseInt(final String s) {

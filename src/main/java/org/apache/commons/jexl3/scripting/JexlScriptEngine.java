@@ -168,7 +168,7 @@ public class JexlScriptEngine extends AbstractScriptEngine implements Compilable
 
     /**
      * Wrapper to help convert a JSR-223 ScriptContext into a JexlContext.
-     * <p>The current implementation only gives access to ENGINE_SCOPE binding.</p>
+     * <p>Variables are looked up in all scopes; new variables are created in ENGINE_SCOPE.</p>
      */
     private final class JexlContextWrapper implements JexlContext {
 
@@ -198,8 +198,7 @@ public class JexlScriptEngine extends AbstractScriptEngine implements Compilable
 
         @Override
         public boolean has(final String name) {
-            final Bindings bnd = scriptContext.getBindings(ScriptContext.ENGINE_SCOPE);
-            return bnd.containsKey(name);
+            return scriptContext.getAttributesScope(name) != -1;
         }
 
         @Override
