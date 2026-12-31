@@ -207,6 +207,19 @@ class JexlScriptEngineTest {
     }
 
     @Test
+    void testNullGlobal495() throws Exception {
+        final ScriptEngineManager manager = new ScriptEngineManager();
+        manager.put("x", null);
+        final ScriptEngine engine = manager.getEngineByName("jexl3");
+        // defined as null, whatever the scope
+        assertNull(engine.eval("x"));
+        engine.put("y", null);
+        assertNull(engine.eval("y"));
+        // not defined
+        assertThrows(ScriptException.class, () -> engine.eval("z"));
+    }
+
+    @Test
     void testScriptEngineFactory() {
         final JexlScriptEngineFactory factory = new JexlScriptEngineFactory();
         assertEquals("JEXL Engine", factory.getParameter(ScriptEngine.ENGINE));
