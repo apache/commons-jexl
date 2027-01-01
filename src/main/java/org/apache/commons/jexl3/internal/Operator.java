@@ -223,6 +223,7 @@ public final class Operator implements JexlOperator.Uberspect {
      */
     private <T> T operatorError(final JexlCache.Reference ref, final JexlOperator operator, final Throwable cause, final T alt) {
         final JexlNode node = ref instanceof JexlNode ? (JexlNode) ref : null;
+        InterpreterBase.rethrowCancel(node, cause);
         final Engine engine = (Engine) JexlEngine.getThreadEngine();
         if (engine == null || engine.isStrict()) {
             throw new JexlException.Operator(node, operator.getOperatorSymbol(), cause);

@@ -16,6 +16,8 @@
  */
 package org.apache.commons.jexl3.internal;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,7 @@ import org.apache.commons.jexl3.JexlContext.NamespaceFunctor;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlException;
 import org.apache.commons.jexl3.JexlException.VariableIssue;
+import org.apache.commons.jexl3.JexlInfo;
 import org.apache.commons.jexl3.JexlOperator;
 import org.apache.commons.jexl3.JexlOptions;
 import org.apache.commons.jexl3.introspection.JexlMethod;
@@ -333,8 +336,83 @@ public abstract class InterpreterBase extends ParserVisitor {
     /** Cache executors. */
     protected final boolean cache;
 
+    /**
+     * The cancellation flag of an interpreter, linked to the one of its caller.
+     * <p>Cancelling an interpreter aborts it and the ones it calls. A link references a flag, not an interpreter,
+     * so that a callable kept after its call does not retain the interpreters that called it.</p>
+     */
+    static final class Cancellation {
+        /** The flag, the one of the context cancellation handle if any. */
+        final AtomicBoolean flag;
+
+        /** The cancellation of the caller, null if this is the outermost interpreter. */
+        private Cancellation caller;
+
+        /**
+         * Creates a cancellation.
+         *
+         * @param flag The flag, a new one if null
+         */
+        Cancellation(final AtomicBoolean flag) {
+            this.flag = flag != null ? flag : new AtomicBoolean();
+        }
+
+        /**
+         * Links this cancellation to the one of the caller for the duration of a call.
+         * <p>An interpreter re-entered by the template interpreter or through the callables it calls keeps its link,
+         * the chain must never become a cycle.</p>
+         *
+         * @param cancellation The caller cancellation, null if this is the outermost interpreter
+         * @return The previous link, to restore when the call ends
+         */
+        Cancellation calledBy(final Cancellation cancellation) {
+            final Cancellation previous = caller;
+            if (cancellation == null || !cancellation.isCalledBy(this)) {
+                caller = cancellation;
+            }
+            return previous;
+        }
+
+        /**
+         * @param cancellation The cancellation to look for
+         * @return true if this cancellation is or is called by the argument, false otherwise
+         */
+        private boolean isCalledBy(final Cancellation cancellation) {
+            for (Cancellation c = this; c != null; c = c.caller) {
+                if (c == cancellation) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Restores the link to the caller when a call ends.
+         * <p>A cancelled call keeps its link until the next one, another thread may still run an annotated statement.</p>
+         *
+         * @param previous The previous link
+         */
+        void restore(final Cancellation previous) {
+            if (!isAborted() && !Thread.currentThread().isInterrupted()) {
+                caller = previous;
+            }
+        }
+
+        /**
+         * @return true if this interpreter or one of its callers was cancelled, false otherwise
+         */
+        boolean isAborted() {
+            for (Cancellation cancellation = this; cancellation != null; cancellation = cancellation.caller) {
+                if (cancellation.flag.get()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     /** Cancellation support. */
-    protected final AtomicBoolean cancelled;
+    final Cancellation cancelled;
 
     /** The namespace resolver. */
     protected final JexlContext.NamespaceResolver ns;
@@ -381,7 +459,7 @@ public abstract class InterpreterBase extends ParserVisitor {
         if (this.context instanceof JexlContext.CancellationHandle) {
             acancel = ((JexlContext.CancellationHandle) context).getCancellation();
         }
-        this.cancelled = acancel != null ? acancel : new AtomicBoolean();
+        this.cancelled = new Cancellation(acancel);
         this.functions = options.getNamespaces();
         this.functors = null;
         JexlOperator.Uberspect ops = uberspect.getOperator(arithmetic);
@@ -424,6 +502,7 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return throws a JexlException if strict and not silent, null otherwise
      */
     protected Object annotationError(final JexlNode node, final String annotation, final Throwable cause) {
+        rethrowCancel(node, cause);
         if (isStrictEngine()) {
             throw new JexlException.Annotation(node, annotation, cause);
         }
@@ -462,7 +541,7 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return false if already cancelled, true otherwise
      */
     protected  boolean cancel() {
-        return cancelled.compareAndSet(false, true);
+        return cancelled.flag.compareAndSet(false, true);
     }
 
     /**
@@ -477,6 +556,37 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
+     * Creates the cancellation that replaces what a cancelled script was about to throw.
+     * <p>A Java method may throw its own exception when interrupted.</p>
+     *
+     * @param node The script or expression node
+     * @param failure The exception, suppressed by the cancellation unless it already is one
+     * @return The exception to throw
+     */
+    static JexlException.Cancel cancellation(final JexlNode node, final RuntimeException failure) {
+        if (failure instanceof JexlException.Cancel) {
+            return (JexlException.Cancel) failure;
+        }
+        final JexlInfo info = failure instanceof JexlException ? ((JexlException) failure).getInfo() : null;
+        final JexlException.Cancel xcancel =
+            new JexlException.Cancel(info != null ? info : node.jexlInfo(), "execution cancelled");
+        xcancel.addSuppressed(failure);
+        return xcancel;
+    }
+
+    /**
+     * Clears the interrupt of the current thread, this interpreter remaining cancelled if there was one.
+     * <p>Only the outermost interpreter does, the ones calling this one must also be cancelled.</p>
+     *
+     * @param caller The interpreter calling this one, null if this is the outermost
+     */
+    void consumeInterrupt(final Interpreter caller) {
+        if (caller == null && Thread.interrupted()) {
+            cancelled.flag.set(true);
+        }
+    }
+
+    /**
      * Attempt to call close() if supported.
      * <p>This is used when dealing with auto-closeable (duck-like) objects
      *
@@ -486,10 +596,27 @@ public abstract class InterpreterBase extends ParserVisitor {
         if (closeable != null) {
             final JexlMethod mclose = uberspect.getMethod(closeable, "close", EMPTY_PARAMS);
             if (mclose != null) {
+                // a pending interrupt could prevent close() from completing, restore it afterward;
+                // an aborted script interrupts close() since nothing else would if it blocks
+                boolean interrupted = Thread.interrupted();
+                final boolean abort = cancelled.isAborted();
+                if (abort) {
+                    Thread.currentThread().interrupt();
+                }
                 try {
                     mclose.invoke(closeable, EMPTY_PARAMS);
                 } catch (final Exception xignore) {
-                    logger.warn(xignore);
+                    interrupted |= !abort && isInterruption(xignore);
+                    if (!(abort && isInterruption(xignore))) {
+                        logger.warn(xignore);
+                    }
+                } finally {
+                    // the thread leaves as it came, an aborted nested script must not interrupt its caller
+                    if (interrupted) {
+                        Thread.currentThread().interrupt();
+                    } else if (abort) {
+                        Thread.interrupted();
+                    }
                 }
             }
         }
@@ -719,6 +846,51 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
+     * Unwraps what a reflective call threw, through the proxies it may have called.
+     *
+     * @param failure The failure, may be null
+     * @return The exception thrown by the method
+     */
+    private static Throwable unwrap(final Throwable failure) {
+        Throwable cause = failure;
+        while (cause instanceof InvocationTargetException
+            || cause instanceof UndeclaredThrowableException
+            || cause instanceof JexlException.TryFailed) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    /**
+     * Checks whether a failure is due to an interruption of the current thread, which must cancel the script.
+     *
+     * @param failure The failure, may be null
+     * @return true if the failure is an InterruptedException or a reflective call that threw one, false otherwise
+     */
+    static boolean isInterruption(final Throwable failure) {
+        return unwrap(failure) instanceof InterruptedException;
+    }
+
+    /**
+     * Cancels the script if a failure is due to a cancellation or an interruption, does nothing otherwise.
+     * <p>An InterruptedException clears the interrupt; this restores it so the calling interpreters are cancelled as well.</p>
+     *
+     * @param node The node being evaluated, may be null
+     * @param failure The failure, may be null
+     * @throws JexlException.Cancel if the script must be cancelled
+     */
+    public static void rethrowCancel(final JexlNode node, final Throwable failure) {
+        final Throwable cause = unwrap(failure);
+        if (cause instanceof JexlException.Cancel) {
+            throw (JexlException.Cancel) cause;
+        }
+        if (cause instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+            throw new JexlException.Cancel(node);
+        }
+    }
+
+    /**
      * Triggered when method, function or constructor invocation fails with an exception.
      *
      * @param node       The node triggering the exception
@@ -727,12 +899,10 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return A JexlException that will be thrown
      */
     protected JexlException invocationException(final JexlNode node, final String methodName, final Throwable xany) {
+        rethrowCancel(node, xany);
         final Throwable cause = xany.getCause();
         if (cause instanceof JexlException) {
             return (JexlException) cause;
-        }
-        if (cause instanceof InterruptedException) {
-            return new JexlException.Cancel(node);
         }
         return new JexlException(node, methodName, xany);
     }
@@ -745,12 +915,12 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
-     * Checks whether this interpreter execution was cancelled due to thread interruption.
+     * Checks whether this interpreter execution was cancelled, aborted by one of its callers or interrupted.
      *
      * @return true if cancelled, false otherwise
      */
     protected boolean isCancelled() {
-        return cancelled.get() || Thread.currentThread().isInterrupted();
+        return cancelled.isAborted() || Thread.currentThread().isInterrupted();
     }
 
     /**
@@ -941,6 +1111,23 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
+     * Creates a namespace functor.
+     *
+     * @param node The node being evaluated
+     * @param functor The functor creator
+     * @return The functor
+     * @throws JexlException.Cancel if creating the functor was interrupted
+     */
+    private Object createFunctor(final JexlNode node, final JexlContext.NamespaceFunctor functor) {
+        try {
+            return functor.createFunctor(context);
+        } catch (final Exception xany) {
+            rethrowCancel(node, xany);
+            throw xany;
+        }
+    }
+
+    /**
      * Resolves a namespace, eventually allocating an instance using context as constructor argument.
      * <p>
      * The lifetime of such instances span the current expression or script evaluation.</p>
@@ -986,7 +1173,7 @@ public abstract class InterpreterBase extends ParserVisitor {
             final boolean instantiate = options.isNamespaceInstantiation();
             // attempt to reuse last cached constructor
             if (instantiate && cached instanceof JexlContext.NamespaceFunctor) {
-                final Object eval = ((JexlContext.NamespaceFunctor) cached).createFunctor(context);
+                final Object eval = createFunctor(node, (JexlContext.NamespaceFunctor) cached);
                 if (JexlEngine.TRY_FAILED != eval) {
                     functor = eval;
                     namespace = cached;
@@ -1019,6 +1206,7 @@ public abstract class InterpreterBase extends ParserVisitor {
                                 break; // we found a constructor that did create a functor
                             }
                         } catch (final Exception xinst) {
+                            rethrowCancel(node, xinst);
                             throw new JexlException(node, "unable to instantiate namespace " + prefix, xinst);
                         }
                     }
@@ -1046,7 +1234,7 @@ public abstract class InterpreterBase extends ParserVisitor {
         }
         // if a namespace functor, instantiate the functor (if not done already) and store it (*2)
         if (functor == null && namespace instanceof JexlContext.NamespaceFunctor) {
-            functor = ((JexlContext.NamespaceFunctor) namespace).createFunctor(context);
+            functor = createFunctor(node, (JexlContext.NamespaceFunctor) namespace);
         }
         // got a functor, store it and return it
         if (functor != null) {
@@ -1230,6 +1418,7 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @return throws JexlException if strict and not silent, null otherwise
      */
     protected Object unsolvableProperty(final JexlNode node, final String property, final boolean undef, final Throwable cause) {
+        rethrowCancel(node, cause);
         if (isStrictEngine() && !isTernaryProtected(node)) {
             throw new JexlException.Property(node, property, undef, cause);
         }

@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.UndeclaredThrowableException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -186,6 +187,17 @@ public class JexlException extends RuntimeException {
          */
         public Cancel(final JexlNode node) {
             super(node, "execution cancelled", null);
+        }
+
+        /**
+         * Creates a new instance of Cancel.
+         *
+         * @param info The script information
+         * @param msg The error message
+         * @since 3.7.2
+         */
+        public Cancel(final JexlInfo info, final String msg) {
+            super(info, msg, null);
         }
     }
 
@@ -563,6 +575,26 @@ public class JexlException extends RuntimeException {
          */
         public Object getValue() {
             return result;
+        }
+    }
+
+    /**
+     * Thrown when a script execution is cancelled because it exceeded its timeout.
+     *
+     * @see JexlExecutor
+     * @since 3.7.2
+     */
+    public static class Timeout extends Cancel {
+        private static final long serialVersionUID = 20261228160000L;
+
+        /**
+         * Creates a new instance of Timeout.
+         *
+         * @param info The script information
+         * @param timeout The timeout that was exceeded
+         */
+        Timeout(final JexlInfo info, final Duration timeout) {
+            super(info, "execution exceeded " + timeout);
         }
     }
 

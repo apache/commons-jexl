@@ -38,6 +38,7 @@ import org.apache.commons.jexl3.JexlArithmetic;
 import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlOperator;
 import org.apache.commons.jexl3.internal.IntegerRange;
+import org.apache.commons.jexl3.internal.InterpreterBase;
 import org.apache.commons.jexl3.internal.LongRange;
 import org.apache.commons.jexl3.internal.Operator;
 import org.apache.commons.jexl3.introspection.JexlMethod;
@@ -307,6 +308,7 @@ public class Uberspect implements JexlUberspect {
                 return (Iterator<Object>) it.invoke(obj, (Object[]) null);
             }
         } catch (final Exception xany) {
+            InterpreterBase.rethrowCancel(null, xany);
             if (logger != null && logger.isDebugEnabled()) {
                 logger.info("unable to solve iterator()", xany);
             }

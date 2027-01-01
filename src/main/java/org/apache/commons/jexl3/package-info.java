@@ -364,7 +364,8 @@
  * <li>{@link org.apache.commons.jexl3.JexlBuilder#safe(boolean)} - whether safe-navigation ({@code x?.y}) tolerates
  *     {@code null} on dereference.</li>
  * <li>{@link org.apache.commons.jexl3.JexlBuilder#cancellable(boolean)} - whether interrupting the evaluating
- *     thread raises {@link org.apache.commons.jexl3.JexlException.Cancel}.</li>
+ *     thread raises {@link org.apache.commons.jexl3.JexlException.Cancel}; use a
+ *     {@link org.apache.commons.jexl3.JexlExecutor} to cancel scripts that exceed a timeout.</li>
  * <li>{@link org.apache.commons.jexl3.JexlBuilder#lexical(boolean)} /
  *     {@link org.apache.commons.jexl3.JexlBuilder#lexicalShade(boolean)} - lexical scoping of local variables.</li>
  * <li>arithmetic strictness and math context, carried by the {@link org.apache.commons.jexl3.JexlArithmetic}

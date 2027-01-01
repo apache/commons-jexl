@@ -81,6 +81,10 @@ public interface JexlContext {
      * that reacts to cancellation and is an alternative to using callable() and/or
      * interrupting script interpreter threads.
      * </p>
+     * <p>
+     * Setting the flag aborts the script, including the lambdas and scripts it is calling. Contrary to an interrupt,
+     * this prevents the finally blocks from being executed.
+     * </p>
      *
      * @since 3.2
      */

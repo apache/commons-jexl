@@ -79,10 +79,14 @@ public class Interpreter extends InterpreterBase {
         @Override
         public Object call() throws Exception {
             processed = true;
+            // the processor may call this from another thread, the lambdas the statement calls are aborted with it
+            final Interpreter tinter = putThreadInterpreter(Interpreter.this);
             try {
                 return processAnnotation(stmt, index, data);
             } catch (JexlException.Return | JexlException.Break | JexlException.Continue xreturn) {
                 return xreturn;
+            } finally {
+                putThreadInterpreter(tinter);
             }
         }
 
@@ -387,7 +391,7 @@ public class Interpreter extends InterpreterBase {
             throw invocationException(node, methodName, xany);
         }
         catch (final JexlException xthru) {
-            if (xthru.getInfo() != null) {
+            if (xthru.getInfo() != null || xthru instanceof JexlException.Cancel) {
                 throw xthru;
             }
         }
@@ -819,20 +823,31 @@ public class Interpreter extends InterpreterBase {
         JexlContext.ThreadLocal tcontext = null;
         JexlEngine tjexl = null;
         Interpreter tinter = null;
+        Cancellation pcancel = null;
+        boolean cancel = false;
         try {
             tinter = putThreadInterpreter(this);
             if (tinter != null) {
                 fp = tinter.fp + 1;
             }
+            pcancel = cancelled.calledBy(tinter != null ? tinter.cancelled : null);
             if (context instanceof JexlContext.ThreadLocal) {
                 tcontext = jexl.putThreadLocal((JexlContext.ThreadLocal) context);
             }
-            tjexl = jexl.putThreadEngine(jexl);
+            tjexl = Engine.putThreadEngine(jexl);
             if (fp > jexl.stackOverflow) {
                 throw new JexlException.StackOverflow(node.jexlInfo(), "jexl (" + jexl.stackOverflow + ")", null);
             }
             cancelCheck(node);
-            return arithmetic.controlReturn(node.jjtAccept(this, null));
+            Object result;
+            try {
+                result = arithmetic.controlReturn(node.jjtAccept(this, null));
+            } catch (final JexlException.Return xreturn) {
+                result = xreturn.getValue();
+            }
+            // closing a resource or executing a finally block may have been interrupted
+            cancelCheck(node);
+            return result;
         } catch (final StackOverflowError xstack) {
             final JexlException xjexl = new JexlException.StackOverflow(node.jexlInfo(), "jvm", xstack);
             if (!isSilent()) {
@@ -841,20 +856,19 @@ public class Interpreter extends InterpreterBase {
             if (logger.isWarnEnabled()) {
                 logger.warn(xjexl.getMessage(), xjexl.getCause());
             }
-        } catch (final JexlException.Return xreturn) {
-            return xreturn.getValue();
-        } catch (final JexlException.Cancel xcancel) {
-            // cancelled |= Thread.interrupted();
-            cancelled.weakCompareAndSet(false, Thread.interrupted());
-            if (isCancellable()) {
-                throw xcancel.clean();
-            }
-        } catch (final JexlException xjexl) {
-            if (!isSilent()) {
-                throw xjexl.clean();
-            }
-            if (logger.isWarnEnabled()) {
-                logger.warn(xjexl.getMessage(), xjexl.getCause());
+        } catch (final RuntimeException xany) {
+            // a cancelled script always throws a cancellation, whatever it was about to throw
+            cancel = xany instanceof JexlException.Cancel || isCancellable() && isCancelled();
+            if (cancel) {
+                if (isCancellable()) {
+                    throw cancellation(node, xany).clean();
+                }
+            } else if (!(xany instanceof JexlException)) {
+                throw xany;
+            } else if (!isSilent()) {
+                throw ((JexlException) xany).clean();
+            } else if (logger.isWarnEnabled()) {
+                logger.warn(xany.getMessage(), xany.getCause());
             }
         } finally {
             // clean functors at top level
@@ -869,13 +883,17 @@ public class Interpreter extends InterpreterBase {
                     }
                 }
             }
-            jexl.putThreadEngine(tjexl);
+            if (cancel) {
+                consumeInterrupt(tinter);
+            }
+            Engine.putThreadEngine(tjexl);
             if (context instanceof JexlContext.ThreadLocal) {
                 jexl.putThreadLocal(tcontext);
             }
             if (tinter != null) {
                 fp = tinter.fp - 1;
             }
+            cancelled.restore(pcancel);
             putThreadInterpreter(tinter);
         }
         return null;
@@ -922,11 +940,7 @@ public class Interpreter extends InterpreterBase {
                 );
             }
             final Interpreter ii = new Interpreter(Interpreter.this, jexla);
-            final Object r = cblock.jjtAccept(ii, data);
-            if (ii.isCancelled()) {
-                Interpreter.this.cancel();
-            }
-            return r;
+            return cblock.jjtAccept(ii, data);
         }
         // tracking whether we processed the annotation
         final AnnotatedCall jstmt = new AnnotatedCall(stmt, index + 1, data);
@@ -1988,7 +2002,7 @@ public class Interpreter extends InterpreterBase {
                 undef = undef && object == null && !context.has(aname);
             } else if (c != numChildren - 1) {
                 // only the last one may be null
-                ptyNode = c == 0 && numChildren > 1 ? node.jjtGetChild(1) : objectNode;
+                ptyNode = c == 0 ? node.jjtGetChild(1) : objectNode;
                 break; //
             }
         }
@@ -2336,6 +2350,8 @@ public class Interpreter extends InterpreterBase {
         // take precedence over what the 'catch' block might have thrown.
         if (node.hasFinallyClause()) {
             final JexlNode finallyBody = node.jjtGetChild(node.jjtGetNumChildren() - 1);
+            // a pending interrupt would prevent the finally block from executing, restore it afterward
+            final boolean interrupted = Thread.interrupted();
             try {
                 finallyBody.jjtAccept(this, data);
             } catch (JexlException.Break | JexlException.Continue | JexlException.Return flowException) {
@@ -2353,6 +2369,10 @@ public class Interpreter extends InterpreterBase {
                 }
                 // swallow the caught one
                 rethrow = exception;
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         if (flowControl != null) {
