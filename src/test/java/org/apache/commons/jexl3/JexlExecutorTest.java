@@ -420,11 +420,13 @@ class JexlExecutorTest extends JexlTestCase {
         final JexlScript inner = JEXL.createScript("@worker { h.sleepQuietly(300); while (true); }", "h");
         final JexlScript direct = JEXL.createScript("s.execute(c, h)", "s", "c", "h");
         final JexlScript callable = JEXL.createScript("s.callable(c, h).call()", "s", "c", "h");
+        final JexlScript deferred = JEXL.createScript("s.deferredCallable(c, h).call()", "s", "c", "h");
         for (final Duration grace : new Duration[] {Duration.ZERO, SHORT}) {
             final JexlExecutor timed = new JexlExecutor(service, SHORT, grace);
             assertWorkerAborted(context -> timed.execute(inner, context, new Hostile()));
             assertWorkerAborted(context -> timed.execute(direct, null, inner, context, new Hostile()));
             assertWorkerAborted(context -> timed.execute(callable, null, inner, context, new Hostile()));
+            assertWorkerAborted(context -> timed.execute(deferred, null, inner, context, new Hostile()));
         }
     }
 
