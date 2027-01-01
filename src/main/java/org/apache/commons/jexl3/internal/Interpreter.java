@@ -893,10 +893,7 @@ public class Interpreter extends InterpreterBase {
             if (tinter != null) {
                 fp = tinter.fp - 1;
             }
-            // when cancelled, the link remains until the next call; another thread may still run an annotated statement
-            if (!cancel) {
-                cancelled.restore(pcancel);
-            }
+            cancelled.restore(pcancel);
             putThreadInterpreter(tinter);
         }
         return null;

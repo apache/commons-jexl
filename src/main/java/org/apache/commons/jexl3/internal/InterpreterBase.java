@@ -388,11 +388,14 @@ public abstract class InterpreterBase extends ParserVisitor {
 
         /**
          * Restores the link to the caller when a call ends.
+         * <p>A cancelled call keeps its link until the next one, another thread may still run an annotated statement.</p>
          *
          * @param previous The previous link
          */
         void restore(final Cancellation previous) {
-            caller = previous;
+            if (!isAborted() && !Thread.currentThread().isInterrupted()) {
+                caller = previous;
+            }
         }
 
         /**

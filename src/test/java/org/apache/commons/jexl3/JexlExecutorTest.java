@@ -282,6 +282,12 @@ class JexlExecutorTest extends JexlTestCase {
             final Future<Object> future = worker.submit(statement);
             try {
                 return future.get();
+            } catch (final InterruptedException xinterrupt) {
+                if (cancel) {
+                    throw xinterrupt;
+                }
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(xinterrupt);
             } finally {
                 if (cancel) {
                     future.cancel(true);
@@ -421,9 +427,15 @@ class JexlExecutorTest extends JexlTestCase {
         final JexlScript direct = JEXL.createScript("s.execute(c, h)", "s", "c", "h");
         final JexlScript callable = JEXL.createScript("s.callable(c, h).call()", "s", "c", "h");
         final JexlScript deferred = JEXL.createScript("s.deferredCallable(c, h).call()", "s", "c", "h");
+        // a script that is not cancellable ends without a cancellation
+        final JexlEngine lenient = new JexlBuilder().cancellable(false).create();
+        final JexlScript stubborn = lenient.createScript(inner.getSourceText(), "h");
         for (final Duration grace : new Duration[] {Duration.ZERO, SHORT}) {
             final JexlExecutor timed = new JexlExecutor(service, SHORT, grace);
             assertWorkerAborted(context -> timed.execute(inner, context, new Hostile()));
+            for (final JexlScript caller : new JexlScript[] {direct, callable, deferred}) {
+                assertWorkerAborted(context -> timed.execute(caller, null, stubborn, context, new Hostile()));
+            }
             assertWorkerAborted(context -> timed.execute(direct, null, inner, context, new Hostile()));
             assertWorkerAborted(context -> timed.execute(callable, null, inner, context, new Hostile()));
             assertWorkerAborted(context -> timed.execute(deferred, null, inner, context, new Hostile()));

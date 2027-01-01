@@ -678,6 +678,16 @@ class ScriptCallableTest extends JexlTestCase {
     }
 
     @Test
+    void testRecursiveDeferredCallables() {
+        // the deferred callables called by a script count as calls
+        final JexlEngine jexl = new JexlBuilder().stackOverflow(32).create();
+        final JexlScript script = jexl.createScript("(s, n) -> { n > 0 ? s.deferredCallable(null, s, n - 1).call() : 42 }");
+        assertEquals(42, script.execute(null, script, 8));
+        final JexlException.StackOverflow xstack = assertThrows(JexlException.StackOverflow.class, () -> script.execute(null, script, 64));
+        assertTrue(xstack.getMessage().contains("jexl"), xstack::getMessage);
+    }
+
+    @Test
     void testRetryCallable() throws Exception {
         // a callable that failed and is called again keeps its arguments and follows the script calling it,
         // not the one that first did

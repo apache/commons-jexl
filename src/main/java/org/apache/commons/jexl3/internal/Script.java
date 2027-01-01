@@ -125,7 +125,7 @@ public class Script implements JexlScript, JexlExpression {
          */
         DeferredCallable(final JexlContext context, final Object... args) {
             super(jexl.createInterpreter(context, null, jexl.options));
-            // the script remains the top level one
+            // the script remains the top level one when no other calls it
             interpreter.fp = -1;
             this.context = context;
             this.args = args;
@@ -135,21 +135,21 @@ public class Script implements JexlScript, JexlExpression {
         protected Object interpret() {
             final Interpreter caller = interpreter.putThreadInterpreter(interpreter);
             final InterpreterBase.Cancellation pcancel = interpreter.cancelled.calledBy(caller != null ? caller.cancelled : null);
-            boolean cancel = false;
+            final int depth = interpreter.fp;
+            if (caller != null) {
+                interpreter.fp = caller.fp;
+            }
             try {
                 final Object value = execute(context, args);
                 // the script is not the outermost one and did not consume the interrupt
                 interpreter.consumeInterrupt(caller);
                 return value;
             } catch (final JexlException.Cancel xcancel) {
-                cancel = true;
                 interpreter.consumeInterrupt(caller);
                 throw xcancel;
             } finally {
-                // when cancelled, the link remains until the next call as it does for the script
-                if (!cancel) {
-                    interpreter.cancelled.restore(pcancel);
-                }
+                interpreter.cancelled.restore(pcancel);
+                interpreter.fp = depth;
                 interpreter.putThreadInterpreter(caller);
             }
         }
