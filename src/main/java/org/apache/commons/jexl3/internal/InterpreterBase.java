@@ -362,12 +362,12 @@ public abstract class InterpreterBase extends ParserVisitor {
          * <p>An interpreter re-entered by the template interpreter or through the callables it calls keeps its link,
          * the chain must never become a cycle.</p>
          *
-         * @param cancellation The caller cancellation, may be null
+         * @param cancellation The caller cancellation, null if this is the outermost interpreter
          * @return The previous link, to restore when the call ends
          */
         Cancellation calledBy(final Cancellation cancellation) {
             final Cancellation previous = caller;
-            if (cancellation != null && !cancellation.isCalledBy(this)) {
+            if (cancellation == null || !cancellation.isCalledBy(this)) {
                 caller = cancellation;
             }
             return previous;
@@ -843,18 +843,29 @@ public abstract class InterpreterBase extends ParserVisitor {
     }
 
     /**
+     * Unwraps what a reflective call threw, through the proxies it may have called.
+     *
+     * @param failure The failure, may be null
+     * @return The exception thrown by the method
+     */
+    private static Throwable unwrap(final Throwable failure) {
+        Throwable cause = failure;
+        while (cause instanceof InvocationTargetException
+            || cause instanceof UndeclaredThrowableException
+            || cause instanceof JexlException.TryFailed) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    /**
      * Checks whether a failure is due to an interruption of the current thread, which must cancel the script.
      *
      * @param failure The failure, may be null
      * @return true if the failure is an InterruptedException or a reflective call that threw one, false otherwise
      */
     static boolean isInterruption(final Throwable failure) {
-        final Throwable cause = failure instanceof InvocationTargetException
-            || failure instanceof UndeclaredThrowableException
-            || failure instanceof JexlException.TryFailed
-            ? failure.getCause()
-            : failure;
-        return cause instanceof InterruptedException;
+        return unwrap(failure) instanceof InterruptedException;
     }
 
     /**
@@ -866,11 +877,11 @@ public abstract class InterpreterBase extends ParserVisitor {
      * @throws JexlException.Cancel if the script must be cancelled
      */
     public static void rethrowCancel(final JexlNode node, final Throwable failure) {
-        final Throwable cause = failure instanceof InvocationTargetException ? failure.getCause() : failure;
+        final Throwable cause = unwrap(failure);
         if (cause instanceof JexlException.Cancel) {
             throw (JexlException.Cancel) cause;
         }
-        if (isInterruption(cause)) {
+        if (cause instanceof InterruptedException) {
             Thread.currentThread().interrupt();
             throw new JexlException.Cancel(node);
         }

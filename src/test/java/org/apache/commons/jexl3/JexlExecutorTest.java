@@ -25,8 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.Closeable;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Iterator;
@@ -44,6 +46,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import org.apache.commons.jexl3.internal.Script;
 import org.apache.commons.jexl3.internal.introspection.Uberspect;
@@ -259,10 +262,20 @@ class JexlExecutorTest extends JexlTestCase {
         }
     }
 
-    /** A writer that gets interrupted. */
     /** Runs the annotated statements on another thread. */
     public static class WorkerContext extends MapContext implements JexlContext.AnnotationProcessor {
         final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+        /** Whether the statement is cancelled when waiting for it fails. */
+        final boolean cancel;
+
+        public WorkerContext() {
+            this(true);
+        }
+
+        WorkerContext(final boolean cancel) {
+            this.cancel = cancel;
+        }
 
         @Override
         public Object processAnnotation(final String name, final Object[] args, final Callable<Object> statement) throws Exception {
@@ -270,11 +283,14 @@ class JexlExecutorTest extends JexlTestCase {
             try {
                 return future.get();
             } finally {
-                future.cancel(true);
+                if (cancel) {
+                    future.cancel(true);
+                }
             }
         }
     }
 
+    /** A writer that gets interrupted. */
     public static class HostileWriter extends StringWriter {
         public void print(final Object arg) throws InterruptedException {
             throw new InterruptedException();
@@ -399,6 +415,42 @@ class JexlExecutorTest extends JexlTestCase {
     }
 
     @Test
+    void testAbortAnnotationWorker() throws Exception {
+        // an annotated statement whose thread is never interrupted is aborted even if the script already ended
+        final JexlScript inner = JEXL.createScript("@worker { h.sleepQuietly(300); while (true); }", "h");
+        final JexlScript direct = JEXL.createScript("s.execute(c, h)", "s", "c", "h");
+        final JexlScript callable = JEXL.createScript("s.callable(c, h).call()", "s", "c", "h");
+        for (final Duration grace : new Duration[] {Duration.ZERO, SHORT}) {
+            final JexlExecutor timed = new JexlExecutor(service, SHORT, grace);
+            assertWorkerAborted(context -> timed.execute(inner, context, new Hostile()));
+            assertWorkerAborted(context -> timed.execute(direct, null, inner, context, new Hostile()));
+            assertWorkerAborted(context -> timed.execute(callable, null, inner, context, new Hostile()));
+        }
+    }
+
+    private static void assertWorkerAborted(final Consumer<JexlContext> execution) throws Exception {
+        final WorkerContext context = new WorkerContext(false);
+        try {
+            assertThrows(JexlException.Timeout.class, () -> execution.accept(context));
+        } finally {
+            context.worker.shutdown();
+        }
+        assertTrue(context.worker.awaitTermination(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testAbortThenCall() throws Exception {
+        // a callable aborted by the script calling it can be called again by another one, or by none
+        final long[] delay = {60000};
+        final Callable<Object> callable = JEXL.createScript("h.sleep(ms[0]); 42", "h", "ms").callable(null, new Hostile(), delay);
+        final JexlScript outer = JEXL.createScript("c.call()", "c");
+        assertThrows(JexlException.Timeout.class, () -> new JexlExecutor(service, SHORT).execute(outer, null, callable));
+        delay[0] = 0;
+        assertEquals(42, new JexlExecutor(service, LONG).execute(JEXL.createScript("42"), null));
+        assertEquals(42, callable.call());
+    }
+
+    @Test
     void testArguments() {
         assertThrows(NullPointerException.class, () -> new JexlExecutor(null, LONG));
         assertThrows(NullPointerException.class, () -> new JexlExecutor(service, null));
@@ -455,6 +507,40 @@ class JexlExecutorTest extends JexlTestCase {
                 // the only thread is available again
                 assertEquals(42, new JexlExecutor(service, Duration.ofSeconds(5)).execute(JEXL.createScript("42"), null), src);
             }
+        }
+    }
+
+    @Test
+    void testCloseInterruptedProxy() {
+        // a proxy wraps the InterruptedException that close() does not declare
+        final Object proxy = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Closeable.class}, (self, method, args) -> {
+            throw new InterruptedException();
+        });
+        final JexlScript script = JEXL.createScript("try (let r = h) { 42 }", "h");
+        try {
+            assertThrows(JexlException.Cancel.class, () -> script.execute(null, proxy));
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    /** Runs a script. */
+    public interface Runner {
+        Object run(JexlScript script);
+    }
+
+    @Test
+    void testCancelledProxy() {
+        // a cancellation can not be caught, even when thrown through a proxy
+        final HandleContext context = new HandleContext();
+        context.cancellation.set(true);
+        final Runner runner = script -> script.execute(context);
+        final Runner proxy = (Runner) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Runner.class},
+            (self, method, args) -> method.invoke(runner, args));
+        final JexlScript inner = JEXL.createScript("42");
+        final JexlScript outer = JEXL.createScript("try { r.run(s) } catch (let e) { 'caught' }", "r", "s");
+        for (final Runner r : new Runner[] {runner, proxy}) {
+            assertThrows(JexlException.Cancel.class, () -> outer.execute(null, r, inner));
         }
     }
 

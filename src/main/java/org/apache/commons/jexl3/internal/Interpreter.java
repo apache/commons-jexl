@@ -829,8 +829,8 @@ public class Interpreter extends InterpreterBase {
             tinter = putThreadInterpreter(this);
             if (tinter != null) {
                 fp = tinter.fp + 1;
-                pcancel = cancelled.calledBy(tinter.cancelled);
             }
+            pcancel = cancelled.calledBy(tinter != null ? tinter.cancelled : null);
             if (context instanceof JexlContext.ThreadLocal) {
                 tcontext = jexl.putThreadLocal((JexlContext.ThreadLocal) context);
             }
@@ -892,6 +892,9 @@ public class Interpreter extends InterpreterBase {
             }
             if (tinter != null) {
                 fp = tinter.fp - 1;
+            }
+            // when cancelled, the link remains until the next call; another thread may still run an annotated statement
+            if (!cancel) {
                 cancelled.restore(pcancel);
             }
             putThreadInterpreter(tinter);
