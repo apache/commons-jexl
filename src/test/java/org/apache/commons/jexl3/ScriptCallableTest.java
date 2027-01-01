@@ -666,13 +666,15 @@ class ScriptCallableTest extends JexlTestCase {
     @Timeout(10)
     void testReentrantCallables() {
         // callables calling each other re-enter their interpreters: they overflow the stack, they do not hang
+        final JexlEngine jexl = new JexlBuilder().stackOverflow(32).create();
         final JexlContext context = new MapContext();
         final Interruptible target = new Interruptible();
-        final Callable<Object> c1 = JEXL.createScript("h.invoke(c2)", "h").callable(context, target);
-        final Callable<Object> c2 = JEXL.createScript("h.invoke(c1)", "h").callable(context, target);
+        final Callable<Object> c1 = jexl.createScript("h.invoke(c2)", "h").callable(context, target);
+        final Callable<Object> c2 = jexl.createScript("h.invoke(c1)", "h").callable(context, target);
         context.set("c1", c1);
         context.set("c2", c2);
-        assertThrows(JexlException.StackOverflow.class, c1::call);
+        final JexlException.StackOverflow xstack = assertThrows(JexlException.StackOverflow.class, c1::call);
+        assertTrue(xstack.getMessage().contains("jexl (32)"), xstack::getMessage);
     }
 
     @Test
