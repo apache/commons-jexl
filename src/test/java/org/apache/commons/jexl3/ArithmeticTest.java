@@ -18,6 +18,7 @@ package org.apache.commons.jexl3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -1590,6 +1592,70 @@ class ArithmeticTest extends JexlTestCase {
         }
     }
 
+    /** Checks all comparison operators, both ways around, for left &lt; right. */
+    private static void assertLessThan(final Object left, final Object right) {
+        final String msg = left + " < " + right;
+        final JexlArithmetic jexla = new JexlArithmetic(true);
+        assertTrue(jexla.lessThan(left, right), msg);
+        assertTrue(jexla.lessThanOrEqual(left, right), msg);
+        assertFalse(jexla.equals(left, right), msg);
+        assertFalse(jexla.greaterThan(left, right), msg);
+        assertFalse(jexla.greaterThanOrEqual(left, right), msg);
+        assertTrue(jexla.greaterThan(right, left), msg);
+        assertTrue(jexla.greaterThanOrEqual(right, left), msg);
+        assertFalse(jexla.equals(right, left), msg);
+        assertFalse(jexla.lessThan(right, left), msg);
+        assertFalse(jexla.lessThanOrEqual(right, left), msg);
+    }
+
+    @Test
+    void testCompareBigIntegerWithFloatingPoint() {
+        final BigInteger three = BigInteger.valueOf(3);
+        // the fraction counts
+        assertLessThan(three, 3.7d);
+        assertLessThan(three, 3.5f);
+        assertLessThan(2.5d, three);
+        assertLessThan(three.negate(), -2.5d);
+        // values that do not fit a long
+        final BigInteger big = BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE);
+        assertLessThan(big, 1.0e300d);
+        assertLessThan(-1.0e300d, big.negate());
+        assertLessThan(big, Double.POSITIVE_INFINITY);
+        assertLessThan(Double.NEGATIVE_INFINITY, big);
+        // same as any other integer
+        assertFalse(new JexlArithmetic(true).equals(BigInteger.ZERO, Double.NaN));
+        assertTrue(new JexlArithmetic(true).equals(three, 3.0d));
+        assertTrue(new JexlArithmetic(true).equals(1.0e20d, new BigInteger("100000000000000000000")));
+        // the result of an overflow is a BigInteger
+        final JexlEngine jexl = new JexlBuilder().create();
+        assertEquals(true, jexl.createExpression("9223372036854775807 + 1 < 1.0E300").evaluate(null));
+        assertEquals(false, jexl.createExpression("3H == 3.7").evaluate(null));
+    }
+
+    @Test
+    void testCompareBigDecimalWithInfinity() {
+        for (final BigDecimal value : new BigDecimal[] {new BigDecimal("-3.7"), BigDecimal.ZERO, new BigDecimal("3.7")}) {
+            assertLessThan(value, Double.POSITIVE_INFINITY);
+            assertLessThan(value, Float.POSITIVE_INFINITY);
+            assertLessThan(Float.NEGATIVE_INFINITY, value);
+        }
+    }
+
+    @Test
+    void testCompareBigDecimalWithNaN() {
+        final JexlArithmetic jexla = new JexlArithmetic(true);
+        for (final Object nan : new Object[] {Double.NaN, Float.NaN}) {
+            // same as any other number
+            for (final Object zero : new Object[] {0, 0.0d, BigInteger.ZERO, BigDecimal.ZERO}) {
+                final String msg = zero.getClass() + ", " + nan.getClass();
+                assertFalse(jexla.equals(zero, nan), msg);
+                assertFalse(jexla.equals(nan, zero), msg);
+                assertTrue(jexla.greaterThan(zero, nan), msg);
+                assertTrue(jexla.lessThan(nan, zero), msg);
+            }
+        }
+    }
+
     @Test
     void testInfiniteArithmetic() {
         final Map<String, Object> ns = new HashMap<>();
@@ -2542,5 +2608,87 @@ class ArithmeticTest extends JexlTestCase {
         assertEquals(0, lenient.size(null));
         assertEquals(42, strict.size(null, 42));
         assertNull(strict.size(null, null));
+    }
+
+    /** An arithmetic that can not be created with options. */
+    public static class Arithmetic497 extends JexlArithmetic {
+        public Arithmetic497(final boolean astrict) {
+            super(astrict);
+        }
+
+        protected Arithmetic497(final boolean astrict, final MathContext bigdContext, final int bigdScale) {
+            super(astrict, bigdContext, bigdScale);
+        }
+
+        @Override
+        public Object add(final Object left, final Object right) {
+            return "add";
+        }
+    }
+
+    /** An arithmetic that can be created with options. */
+    public static class Arithmetic497Options extends Arithmetic497 {
+        public Arithmetic497Options(final boolean astrict) {
+            super(astrict);
+        }
+
+        public Arithmetic497Options(final boolean astrict, final MathContext bigdContext, final int bigdScale) {
+            super(astrict, bigdContext, bigdScale);
+            if (bigdScale == 497) {
+                throw new IllegalArgumentException("scale");
+            }
+        }
+    }
+
+    @Test
+    void test497() {
+        final OptContext context = new OptContext();
+        final JexlScript script = new JexlBuilder().arithmetic(new Arithmetic497(true)).create().createScript("1 + 1");
+        // same options, same instance
+        final JexlOptions options = new JexlOptions();
+        options.setStrictArithmetic(true);
+        context.setOptions(options);
+        assertEquals("add", script.execute(context));
+        options.setMathContext(new MathContext(MathContext.DECIMAL128.getPrecision(), MathContext.DECIMAL128.getRoundingMode()));
+        assertEquals("add", script.execute(context));
+        // another instance is required
+        options.setStrictArithmetic(false);
+        UnsupportedOperationException xuns = assertThrows(UnsupportedOperationException.class, () -> script.execute(context));
+        assertTrue(xuns.getMessage().contains(Arithmetic497.class.getName()));
+        assertTrue(xuns.getMessage().contains("constructor"));
+        // with the constructor
+        final JexlScript script3 = new JexlBuilder().arithmetic(new Arithmetic497Options(true)).create().createScript("1 + 1");
+        assertEquals("add", script3.execute(context));
+        // the constructor fails
+        options.setMathScale(497);
+        xuns = assertThrows(UnsupportedOperationException.class, () -> script3.execute(context));
+        assertFalse(xuns.getMessage().contains("constructor"));
+        assertEquals("scale", xuns.getCause().getMessage());
+    }
+
+    /** A context with an annotation that disables strict arithmetic. */
+    public static class Context497 extends OptContext implements JexlContext.AnnotationProcessor {
+        @Override
+        public Object processAnnotation(final String name, final Object[] args, final Callable<Object> statement) throws Exception {
+            final JexlOptions options = getEngineOptions();
+            options.setStrictArithmetic(false);
+            try {
+                return statement.call();
+            } finally {
+                options.setStrictArithmetic(true);
+            }
+        }
+    }
+
+    @Test
+    void test497Annotation() {
+        final Context497 context = new Context497();
+        context.setOptions(new JexlOptions());
+        final JexlFeatures features = JexlFeatures.createDefault().annotation(true);
+        final JexlEngine jexl = new JexlBuilder().features(features).arithmetic(new Arithmetic497(true)).create();
+        final JexlScript script = jexl.createScript("@lenient { 1 + 1 }");
+        final JexlException.Annotation xann = assertThrows(JexlException.Annotation.class, () -> script.execute(context));
+        assertEquals("lenient", xann.getAnnotation());
+        assertInstanceOf(UnsupportedOperationException.class, xann.getCause());
     }
 }

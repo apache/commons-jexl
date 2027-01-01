@@ -122,6 +122,7 @@ public interface JexlPermissions {
      * a few specific classes.</p>
      * <p>Note that the newer positive restriction syntax is preferable as in:
      * <code>RESTRICTED.compose("java.lang { +Class {} }")</code>.</p>
+     * <p>Allowing a class does not override {@link org.apache.commons.jexl3.annotations.NoJexl} annotations.</p>
      */
     final class ClassPermissions extends JexlPermissions.Delegate {
       /**
@@ -144,7 +145,7 @@ public interface JexlPermissions {
        * @param allow The set of allowed classes
        */
       public ClassPermissions(final JexlPermissions permissions, final Class<?>... allow) {
-          this(permissions, Arrays.stream(Objects.requireNonNull(allow, "allow")).map(Class::getCanonicalName).collect(Collectors.toList()));
+          this(permissions, Arrays.stream(Objects.requireNonNull(allow, "allow")).map(ClassPermissions::nameOf).collect(Collectors.toList()));
       }
 
       /**
@@ -161,13 +162,15 @@ public interface JexlPermissions {
       @Override
       public boolean allow(final Constructor<?> constructor) {
         return validate(constructor) &&
-            (allowedClasses.contains(constructor.getDeclaringClass().getCanonicalName()) || super.allow(constructor));
+            (allowedClasses.contains(nameOf(constructor.getDeclaringClass()))
+                ? UNRESTRICTED.allow(constructor)
+                : super.allow(constructor));
       }
 
       @Override
       public boolean allow(final Class<?> clazz) {
         return validate(clazz) &&
-            (allowedClasses.contains(clazz.getCanonicalName()) || super.allow(clazz));
+            (allowedClasses.contains(nameOf(clazz)) ? UNRESTRICTED.allow(clazz) : super.allow(clazz));
       }
 
       @Override
@@ -184,7 +187,7 @@ public interface JexlPermissions {
         if (super.allow(clazz, field)) {
           return true;
         }
-        return isClassAllowed(clazz);
+        return isClassAllowed(clazz) && UNRESTRICTED.allow(clazz, field);
       }
 
       @Override
@@ -198,7 +201,18 @@ public interface JexlPermissions {
         if (super.allow(clazz, method)) {
           return true;
         }
-        return isClassAllowed(clazz);
+        return isClassAllowed(clazz) && UNRESTRICTED.allow(clazz, method);
+      }
+
+      /**
+       * Gets the name identifying a class in the allowed set.
+       *
+       * @param clazz The class
+       * @return The canonical name, or the binary name of a class that has none (anonymous, local)
+       */
+      private static String nameOf(final Class<?> clazz) {
+        final String name = clazz.getCanonicalName();
+        return name != null ? name : clazz.getName();
       }
 
       @Override
@@ -206,17 +220,23 @@ public interface JexlPermissions {
         return new ClassPermissions(base.compose(src), allowedClasses);
       }
 
+      /**
+       * Checks whether a class, one of its super classes or directly implemented interfaces is explicitly allowed.
+       *
+       * @param aClass The class to check
+       * @return true if explicitly allowed
+       */
       private boolean isClassAllowed(final Class<?> aClass) {
         Class<?> clazz = aClass;
         // let's walk all interfaces
         for (final Class<?> inter : clazz.getInterfaces()) {
-          if (allowedClasses.contains(inter.getCanonicalName())) {
+          if (allowedClasses.contains(nameOf(inter))) {
             return true;
           }
         }
         // let's walk all super classes
         while (clazz != null) {
-          if (allowedClasses.contains(clazz.getCanonicalName())) {
+          if (allowedClasses.contains(nameOf(clazz))) {
             return true;
           }
           clazz = clazz.getSuperclass();
@@ -228,6 +248,13 @@ public interface JexlPermissions {
     /**
      * A base for permission delegation allowing functional refinement.
      * Overloads should call the appropriate validate() method early in their body.
+     * <p>A derived class that supports {@link #compose(String...)} must override it to return an instance of its own,
+     * as in:</p>
+     * <pre>{@code
+     * public JexlPermissions compose(final String... src) {
+     *     return new MyPermissions(base.compose(src));
+     * }
+     * }</pre>
      */
     class Delegate implements JexlPermissions {
         /**
@@ -279,9 +306,15 @@ public interface JexlPermissions {
             return base.allow(pack);
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * @throws UnsupportedOperationException always, a derived class must override this method since composing the
+         * delegate alone would lose its refinements
+         */
         @Override
         public JexlPermissions compose(final String... src) {
-            return new Delegate(base.compose(src));
+            throw new UnsupportedOperationException(getClass().getName() + " must override compose()");
         }
     }
 
@@ -394,7 +427,10 @@ public interface JexlPermissions {
 
         @Override
         public JexlPermissions compose(final String... src) {
-            return new LoggingPermissions(logger, base.compose(src));
+            // a derived class must override this method
+            return getClass() == LoggingPermissions.class
+                ? new LoggingPermissions(logger, base.compose(src))
+                : super.compose(src);
         }
     }
 
@@ -831,6 +867,7 @@ public interface JexlPermissions {
      *
      * @param src The new constraints
      * @return The new permissions
+     * @throws UnsupportedOperationException if these permissions, or the ones they delegate to, can not be composed
      */
     JexlPermissions compose(String... src);
 

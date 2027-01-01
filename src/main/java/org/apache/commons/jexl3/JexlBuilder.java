@@ -303,6 +303,9 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlArithmetic instance the engine will use.
+     * <p>The operator overloads of a derived arithmetic must be allowed by the permissions of the engine, as any
+     * other method called by a script. Those that are not are ignored and a warning is logged, see
+     * {@link JexlArithmetic}.</p>
      *
      * @param a The arithmetic
      * @return this builder
@@ -608,6 +611,8 @@ public class JexlBuilder {
 
     /**
      * Sets whether the engine is in lexical mode.
+     * <p>Since the lexical features prevail over this option, disabling it also disables lexical shading and both
+     * features in {@link #features()}.</p>
      *
      * @param flag true means lexical function scope is in effect, false implies non-lexical scoping
      * @return this builder
@@ -615,6 +620,12 @@ public class JexlBuilder {
      */
     public JexlBuilder lexical(final boolean flag) {
         options.setLexical(flag);
+        if (!flag) {
+            options.setLexicalShade(false);
+            if (features != null) {
+                features.lexical(false);
+            }
+        }
         return this;
     }
 
@@ -632,6 +643,8 @@ public class JexlBuilder {
 
     /**
      * Sets whether the engine is in lexical shading mode.
+     * <p>Since the lexical shade feature prevails over this option, disabling it also disables that feature in
+     * {@link #features()}.</p>
      *
      * @param flag true means lexical shading is in effect; false implies no lexical shading
      * @return this builder
@@ -639,6 +652,9 @@ public class JexlBuilder {
      */
     public JexlBuilder lexicalShade(final boolean flag) {
         options.setLexicalShade(flag);
+        if (!flag && features != null) {
+            features.lexicalShade(false);
+        }
         return this;
     }
 
@@ -753,6 +769,7 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlPermissions instance the engine will use.
+     * <p>These permissions are ignored if an uberspect is set, see {@link #uberspect(JexlUberspect)}.</p>
      *
      * @param p The permissions
      * @return this builder
@@ -914,6 +931,8 @@ public class JexlBuilder {
 
     /**
      * Sets the JexlUberspect instance the engine will use.
+     * <p>An explicit uberspect supersedes the permissions of this builder: its own permissions apply and must allow
+     * the operator overloads of the arithmetic, if any.</p>
      *
      * @param u The uberspect
      * @return this builder

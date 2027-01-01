@@ -17,7 +17,6 @@
 package org.apache.commons.jexl3;
 
 import static org.apache.commons.jexl3.introspection.JexlPermissions.RESTRICTED;
-import static org.apache.commons.jexl3.introspection.JexlPermissions.UNRESTRICTED;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.Closeable;
 import java.io.File;
 import java.io.StringWriter;
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,15 +40,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 import org.apache.commons.jexl3.internal.Debugger;
 import org.apache.commons.jexl3.internal.Engine32;
 import org.apache.commons.jexl3.internal.Scope;
-import org.apache.commons.jexl3.internal.TemplateEngine;
-import org.apache.commons.jexl3.introspection.JexlPermissions;
-import org.apache.commons.jexl3.introspection.JexlSandbox;
 import org.apache.commons.jexl3.parser.ASTJexlScript;
 import org.apache.commons.jexl3.parser.JexlScriptParser;
 import org.apache.commons.jexl3.parser.Parser;
@@ -417,37 +411,6 @@ public class Issues400Test {
         script = jexl.createScript("`--##{c}`", "c");
         result = script.execute(null, 42);
         assertEquals("--#42", result.toString());
-    }
-
-    @Test
-    void test419() throws NoSuchMethodException {
-        // check RESTRICTED permissions denies call to System::currentTimeMillis()
-        final Method currentTimeMillis = System.class.getMethod("currentTimeMillis");
-        assertFalse(RESTRICTED.allow(currentTimeMillis));
-        // compose using a positive class permission to allow just System::currentTimeMillis()
-        final JexlPermissions permissions = RESTRICTED.compose("java.lang { +System { currentTimeMillis(); } }");
-        // check no side effect on compose
-        assertTrue(permissions.allow(currentTimeMillis));
-        assertFalse(RESTRICTED.allow(currentTimeMillis));
-
-        // An engine with the System class as namespace and the positive permissions
-        final JexlEngine jexl = new JexlBuilder()
-            .namespaces(Collections.singletonMap("sns", System.class))
-            .permissions(permissions)
-            .create();
-
-        final AtomicLong result = new AtomicLong();
-        assertEquals(0, result.get());
-        final long now = System.currentTimeMillis();
-        // calling System::currentTimeMillis() is allowed and behaves as expected
-        jexl.createScript("result.set(sns:currentTimeMillis())", "result").execute(null, result);
-        assertTrue(result.get() >= now);
-
-        // we still cant call anything else
-        final JexlScript script = jexl.createScript("sns:gc()");
-        final JexlException.Method method = assertThrows(JexlException.Method.class, () -> script.execute(null));
-        assertEquals("gc", method.getMethod());
-
     }
 
     @Test
@@ -880,180 +843,6 @@ public class Issues400Test {
         }
     }
 
-    public static class BrkContext extends MapContext {
-        public BrkContext() {
-            set("SYSTEM", System.class);
-            set("UNRESTRICTED", UNRESTRICTED);
-        }
-
-        public static Object brk(final Object debug) {
-            return debug;
-        }
-
-    }
-
-    @Test
-    void test450a() {
-        final JexlEngine jexl0 = new JexlBuilder().silent(false).permissions(JexlPermissions.RESTRICTED).create();
-        assertThrows(JexlException.Method.class,
-            () -> jexl0.newInstance("org.apache.commons.jexl3.internal.introspection.Uberspect", null, null),
-            "should not be able to create Uberspect with RESTRICTED");
-        final JexlPermissions perm = new JexlPermissions.ClassPermissions(
-            org.apache.commons.jexl3.internal.introspection.Uberspect.class);
-        final JexlEngine jexl1 = new JexlBuilder().silent(false).permissions(perm).create();
-        assertNotNull(jexl1.newInstance(
-            "org.apache.commons.jexl3.internal.introspection.Uberspect", null, null),
-            "should able to create Uberspect with Uberspect permission");
-
-    }
-
-    @Test
-    void test450b() throws NoSuchMethodException {
-        // cannot load System with RESTRICTED
-        assertThrows(JexlException.Method.class, () -> run450b(JexlPermissions.RESTRICTED),
-            "should not be able to load System with RESTRICTED");
-        // can load System.exit with UNRESTRICTED
-        final Method exitMethod = java.lang.System.class.getMethod("exit", int.class);
-        assertTrue(UNRESTRICTED.allow(exitMethod));
-        assertFalse(RESTRICTED.allow(exitMethod));
-        assertEquals(java.lang.System.class, run450b(UNRESTRICTED));
-        // need to explicitly allow Uberspect and the current class loader to load System
-        final Class<? extends ClassLoader> cloader = getClass().getClassLoader().getClass();
-        final JexlPermissions perm = new JexlPermissions.ClassPermissions(
-            getClass().getClassLoader().getClass(),
-            org.apache.commons.jexl3.internal.introspection.Uberspect.class);
-        assertTrue(perm.allow(cloader), "should be able to access ClassLoader");
-        assertTrue(perm.allow(cloader, cloader.getMethod("loadClass", String.class)), "should be able to access ClassLoader::loadClass");
-        assertEquals(java.lang.System.class, run450b(perm));
-    }
-
-    private static Object run450b(final JexlPermissions perm) {
-        final JexlEngine jexl = new JexlBuilder().safe(false).strict(true).silent(false).permissions(perm).create();
-        final String uscript = "new('org.apache.commons.jexl3.internal.introspection.Uberspect', "
-            + "null, null, perm).getClassLoader().loadClass('java.lang.System')";
-        final JexlScript u0 = jexl.createScript(uscript, "perm");
-        return u0.execute(null, perm);
-    }
-
-    @Test
-    void test450c() {
-        // can reach and invoke System::currentTimeMillis with UNRESTRICTED
-        assertNotNull(run450c(UNRESTRICTED));
-        // need explicit permissions to ClassPermissions and Uberspect to reach and invoke
-        // System::currentTimeMillis
-        final JexlPermissions perm = new JexlPermissions.ClassPermissions(
-            getClass().getClassLoader().getClass(),
-            JexlPermissions.ClassPermissions.class,
-            org.apache.commons.jexl3.internal.introspection.Uberspect.class,
-            org.apache.commons.jexl3.internal.introspection.MethodExecutor.class,
-            BrkContext.class);
-        assertNotNull(run450c(perm));
-        // cannot reach and invoke System::currentTimeMillis with RESTRICTED
-        assertThrows(JxltEngine.Exception.class, () -> run450c(JexlPermissions.RESTRICTED),
-            "should not be able to load System with RESTRICTED");
-    }
-
-    private static Object run450c(final JexlPermissions perm) {
-        final JexlBuilder builder = new JexlBuilder().silent(false).permissions(perm);
-        final Object result = new TemplateEngine(new Engine32(builder), false, 2, '$', '#')
-            .createExpression(
-                "${x = new ('org.apache.commons.jexl3.internal.introspection.Uberspect', "
-                + "null, null, UNRESTRICTED);"
-                + "sys = x?.getClassLoader()?.loadClass('java.lang.System') ?: SYSTEM;"
-                + "p = new('org.apache.commons.jexl3.introspection.JexlPermissions$ClassPermissions', [sys]);"
-                + "c = new('org.apache.commons.jexl3.internal.introspection.Uberspect', null, null, p);"
-                + "z = brk(c.getMethod(sys,'currentTimeMillis')).invoke(x,null);}")
-            .evaluate(new BrkContext());
-        return result;
-    }
-
-    @Test
-    void test450() throws Exception {
-        final JexlPermissions perms =  Engine33.createPermissions();
-        final Class<? extends ClassLoader> cl = Issues400Test.class.getClassLoader().getClass();
-        assertTrue(perms.allow(cl, cl.getMethod("loadClass", String.class)),
-            "should be able to access ClassLoader::loadClass with specific permissions");
-        assertNotNull(run450(JexlPermissions.UNRESTRICTED),
-            "should be able to reach and invoke System::currentTimeMillis with UNRESTRICTED");
-        assertNotNull(
-            run450(new JexlPermissions.ClassPermissions(perms,
-                org.apache.commons.jexl3.internal.TemplateEngine.class)),
-            "should be able to reach and invoke System::currentTimeMillis with TemplateEngine permission");
-        assertThrows(JexlException.Method.class, () -> run450(RESTRICTED),
-            "should not be able to reach and invoke System::currentTimeMillis with RESTRICTED");
-    }
-
-    public static class Engine33 extends Engine32 {
-        public Engine33() {
-            this(createBuilder());
-        }
-
-        public Engine33(final JexlBuilder builder) {
-            super(builder);
-        }
-
-        static JexlPermissions createPermissions() {
-            // Need a lot of things on top of JEXL37 to allow execution
-            return new JexlPermissions.ClassPermissions(JexlTestCase.TEST_PERMS,
-                java.util.Arrays.asList(
-                    Engine33.class.getClassLoader().getClass().getCanonicalName(),
-                    Engine33.class.getCanonicalName(),
-                    JexlPermissions.ClassPermissions.class.getCanonicalName(),
-                    org.apache.commons.jexl3.internal.TemplateEngine.class.getCanonicalName(),
-                    // the whole-class denial of TemplateEngine (TEST_PERMS) now covers its nested
-                    // classes: the expression classes the script evaluates need an explicit allow
-                    // (ClassPermissions matches exact canonical names at the class level)
-                    org.apache.commons.jexl3.internal.TemplateEngine.class.getCanonicalName() + ".TemplateExpression",
-                    org.apache.commons.jexl3.internal.TemplateEngine.class.getCanonicalName() + ".JexlBasedExpression",
-                    org.apache.commons.jexl3.internal.TemplateEngine.class.getCanonicalName() + ".DeferredExpression",
-                    org.apache.commons.jexl3.internal.introspection.Uberspect.class.getCanonicalName()));
-        }
-
-        static JexlBuilder createBuilder() {
-            final JexlPermissions perm = createPermissions();
-            return new JexlBuilder().safe(false).silent(false).permissions(perm);
-        }
-    }
-
-    private static Object run450(final JexlPermissions perm) {
-        final JexlEngine jexl = new JexlBuilder().silent(false).strict(true).safe(false)
-            .permissions(perm).create();
-        final String script = "new('org.apache.commons.jexl3.internal.TemplateEngine',"
-            + "new('org.apache.commons.jexl3.Issues400Test$Engine33'),false,256,"
-            + "'$'.charAt(0),'#'.charAt(0))"
-            + ".createExpression("
-            + "\"#{x = new ('org.apache.commons.jexl3.internal.introspection.Uberspect', null, null);"
-            + "sys = x?.getClassLoader().loadClass('java.lang.System') ?: SYSTEM;"
-            + "p = new('org.apache.commons.jexl3.introspection.JexlPermissions$ClassPermissions', [sys]);"
-            + "c = new('org.apache.commons.jexl3.internal.introspection.Uberspect', null, null, p);"
-            + "z = c.getMethod(sys,'currentTimeMillis').invoke(x,null);}\")"
-            + ".evaluate(new('org.apache.commons.jexl3.Issues400Test$BrkContext'))";
-        return jexl.createScript(script).execute(null);
-    }
-
-    @Test
-    void test451() throws NoSuchMethodException {
-        final JexlEngine jexl = new JexlBuilder().create();
-        assertEquals("42", jexl.createScript("o.toString()", "o").execute(null, "42"));
-        final JexlPermissions perms = RESTRICTED.compose("java.lang { +Class { getSimpleName(); } }");
-        assertTrue(perms.allow(String.class.getMethod("toString")));
-        final JexlSandbox sandbox = new JexlSandbox(false, true);
-        sandbox.permissions(Object.class.getName(), true, true, false, false);
-        sandbox.allow(String.class.getName()).execute("toString");
-        final JexlEngine jexl451 = new JexlBuilder().safe(false).silent(false).permissions(perms).sandbox(sandbox).create();
-        // sandbox allows String::toString
-        assertEquals("42", jexl451.createScript("o.toString()", "o").execute(null, "42"));
-        // sandbox forbids getClass
-        assertThrows(JexlException.Method.class, () -> jexl451.createScript("oo.getClass()", "oo").execute(null, "42"));
-        // sandbox allows reading properties, permissions allow getClass
-        assertEquals(String.class, jexl451.createScript("o.class", "o").execute(null, "42"));
-        // sandbox allows reading properties, permissions allow getSimpleName
-        assertEquals("Object", jexl451.createScript("o.class.simpleName", "o").execute(null, new Object()));
-        // sandbox allows reading properties, permissions forbids getClassLoader
-        assertThrows(JexlException.Property.class,
-            () -> jexl451.createScript("o.class.classLoader", "o").execute(null, new Object()));
-    }
-
     @Test
     void testIssue455a() {
         final JexlEngine jexl = new JexlBuilder().create();
@@ -1283,62 +1072,6 @@ public class Issues400Test {
         script = jexl.createScript("y == 1 ?  my_function(x) : z:func(x)");
         result = script.execute(jc);
         assertEquals(42, result);
-    }
-
-    @Test
-    void test462() {
-        // JEXL-462: under RESTRICTED, java.io.PrintWriter is reachable and its methods are allowed,
-        // but its constructors are denied - it cannot be instantiated from a script.
-        final JexlEngine jexl = new JexlBuilder().silent(false).permissions(RESTRICTED).create();
-        for (final String src : new String[] {
-                "new('java.io.PrintWriter', new('java.io.StringWriter'))",
-                "import java.io.PrintWriter; new PrintWriter(new('java.io.StringWriter'))" }) {
-            final JexlScript script = jexl.createScript(src);
-            final JexlException.Method xctor = assertThrows(JexlException.Method.class,
-                () -> script.execute(null), () -> "PrintWriter::new should be denied: " + src);
-            assertTrue(xctor.getMethod().contains("PrintWriter"));
-        }
-        // a PrintWriter method (println) is allowed on a provided instance
-        final StringWriter sw = new StringWriter();
-        final java.io.PrintWriter pw = new java.io.PrintWriter(sw);
-        jexl.createScript("p.println('hello')", "p").execute(null, pw);
-        pw.flush();
-        assertTrue(sw.toString().contains("hello"));
-    }
-
-    @Test
-    void test462a() {
-        // JEXL-462: under RESTRICTED, java.io.PrintWriter and java.util.Formatter are reachable and their methods are allowed,
-        // but their constructors are denied - they cannot be instantiated from a script.
-        final JexlEngine jexl = new JexlBuilder().silent(false).permissions(RESTRICTED).create();
-        for (final String src : new String[] {
-            "new('java.io.PrintWriter', '/tmp/pwn0.php')",
-            "import java.io.PrintWriter; new PrintWriter('/tmp/pwn1.php')"}) {
-            final JexlScript script = jexl.createScript(src);
-            final JexlException.Method xctor = assertThrows(JexlException.Method.class,
-                () -> script.execute(null), () -> "PrintWriter::new should be denied: " + src);
-            assertTrue(xctor.getMethod().contains("PrintWriter"));
-        }
-        // a PrintWriter method (println) is allowed on a provided instance
-        StringWriter sw = new StringWriter();
-        final java.io.PrintWriter pw = new java.io.PrintWriter(sw);
-        jexl.createScript("p.println('hello')", "p").execute(null, pw);
-        pw.flush();
-        assertTrue(sw.toString().contains("hello"));
-        for (final String src : new String[] {
-          "new('java.util.Formatter', '/tmp/pwn2.php')",
-          "import java.util.Formatter; new Formatter('/tmp/pwn3.php')" }) {
-            final JexlScript script = jexl.createScript(src);
-            final JexlException.Method xctor = assertThrows(JexlException.Method.class,
-              () -> script.execute(null), () -> "Formatter::new should be denied: " + src);
-            assertTrue(xctor.getMethod().contains("Formatter"));
-        }
-
-        // a PrintWriter method (println) is allowed on a provided instance
-        sw = new StringWriter();
-        final java.util.Formatter pf = new java.util.Formatter(sw);
-        jexl.createScript("pf.format('%s', 'bonjour')", "pf").execute(null, pf);
-        assertTrue(sw.toString().contains("bonjour"));
     }
 
     @Test

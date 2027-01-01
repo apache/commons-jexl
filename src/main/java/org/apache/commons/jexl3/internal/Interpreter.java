@@ -305,6 +305,10 @@ public class Interpreter extends InterpreterBase {
                     if (call.isTargetMethod(target, methodName, argv)) {
                         return call.eval(methodName);
                     }
+                    // currying a script is a language feature, permissions do not apply
+                    if (target instanceof JexlScript && "curry".equals(methodName)) {
+                        return ((JexlScript) target).curry(argv);
+                    }
                     if (target == context) {
                         // solve 'null' namespace
                         final Object namespace = resolveNamespace(null, node);

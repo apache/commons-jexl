@@ -18,6 +18,7 @@ package org.apache.commons.jexl3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.Charset;
@@ -80,5 +81,35 @@ class BuilderTest {
         assertEquals(0, builder().collectMode(0).collectMode());
         assertEquals(32, builder().cacheThreshold(32).cacheThreshold());
         assertEquals(8, builder().stackOverflow(8).stackOverflow());
+    }
+
+    @Test
+    void testLexical498() {
+        final String redefine = "var x = 1; var x = 2; x";
+        final String shade = "{ var x = 1; } x";
+        final JexlFeatures features = new JexlFeatures().lexical(true).lexicalShade(true);
+        final JexlContext context = new MapContext();
+        context.set("x", 42);
+        // the features prevail
+        final JexlBuilder builder = builder().features(features);
+        final JexlEngine jexl = builder.create();
+        assertThrows(JexlException.Parsing.class, () -> jexl.createScript(redefine));
+        assertThrows(JexlException.Parsing.class, () -> jexl.createScript(shade));
+        // lexical without shade
+        final JexlEngine noshade = builder.lexicalShade(false).create();
+        assertTrue(features.isLexical());
+        assertFalse(features.isLexicalShade());
+        assertThrows(JexlException.Parsing.class, () -> noshade.createScript(redefine));
+        assertEquals(42, noshade.createScript(shade).execute(context));
+        // neither lexical nor shade
+        features.lexicalShade(true);
+        final JexlEngine nolex = builder.features(features).lexical(false).create();
+        assertFalse(features.isLexical());
+        assertFalse(features.isLexicalShade());
+        assertFalse(builder.options().isLexical());
+        assertFalse(builder.options().isLexicalShade());
+        assertEquals(2, nolex.createScript(redefine).execute(context));
+        // no features
+        assertFalse(builder().features(null).lexical(false).lexicalShade(false).lexical());
     }
 }

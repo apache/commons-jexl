@@ -29,9 +29,17 @@
     <body>
         <release version="3.7.2" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
             <!-- FIX -->
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-496">Calling curry() on a lambda in a script fails with the default permissions.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-495">JSR-223: a null variable in the global scope is undefined.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-493">Operator overloads of a JexlArithmetic are silently ignored when permissions do not allow them.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-494">JexlConfigLoader enables features disabled by default and ignores unknown keys.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-497">A custom JexlArithmetic is replaced by the default one when it cannot be created with options.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-491">A script callable with parameters cannot be called twice.</action>
-            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-490">Comparing a BigInteger with a floating point number ignores the fraction.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-498">JexlBuilder.lexical(false) and lexicalShade(false) have no effect with the default features.</action>
+            <action dev="henrib" due-to="shridhar raikar" type="fix" issue="JEXL-490">Comparing a BigInteger with a floating point number ignores the fraction.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-500">@NoJexl is ignored on packages and on the classes listed by ClassPermissions.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-489">ArrayBuilder.create() pads untyped arrays with null.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-501">JexlPermissions.Delegate.compose() drops the restrictions of a derived class.</action>
             <action dev="henrib" due-to="baimo" type="fix" issue="JEXL-488">Range contains truncates or wraps numbers; only integral values within bounds are contained, 1.5 =~ (1..2) is now false.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-486">Numeric property identifiers above Integer.MAX_VALUE overflow.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-485">An escaped backslash in an identifier is dropped.</action>

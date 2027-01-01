@@ -29,6 +29,7 @@ import java.math.BigInteger;
 import java.math.MathContext;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
@@ -56,9 +57,24 @@ import org.apache.commons.logging.Log;
  *   </li>
  * </ol>
  *
- * Note that the only exception thrown by JexlArithmetic is and must be ArithmeticException.
+ * Note that the only exception thrown by JexlArithmetic is and must be ArithmeticException,
+ * besides {@link #createWithOptions(boolean, MathContext, int)} when it can not create an instance.
+ *
+ * <p>A derived class overloads an operator by declaring a public method with the name of that operator, as in
+ * {@code public Object multiply(String str, Integer times)}. The permissions of the engine must allow these methods;
+ * the default ones do not. Overloads that are not allowed are ignored and a warning is logged. For instance, for an
+ * arithmetic {@code com.example.StringArithmetic}:</p>
+ * <ul>
+ *   <li>{@code JexlPermissions.SECURE.compose("com.example { +StringArithmetic { multiply(); not(); } }")} only
+ *   allows these two methods</li>
+ *   <li>{@code JexlPermissions.SECURE.compose("com.example { +StringArithmetic {} }")} allows all its public methods</li>
+ * </ul>
+ * <p>Scripts can also call the allowed methods as functions. When overloads are inherited from another derived class,
+ * these rules must allow both classes, as in
+ * {@code com.example { +StringArithmetic {} +DerivedArithmetic {} }}.</p>
  *
  * @see JexlOperator
+ * @see org.apache.commons.jexl3.introspection.JexlPermissions
  * @since 2.0
  */
 public class JexlArithmetic {
@@ -301,7 +317,7 @@ public class JexlArithmetic {
     /**
      * Creates a JexlArithmetic.
      * <p>If you derive your own arithmetic, implement the
-     * other constructor that may be needed when dealing with options.
+     * other constructor that is needed when options require another instance.
      *
      * @param astrict whether this arithmetic is strict or lenient
      */
@@ -740,19 +756,22 @@ public class JexlArithmetic {
      * @param astrict     whether this arithmetic is lenient or strict
      * @param bigdContext The math context instance to use for +,-,/,*,% operations on big decimals.
      * @param bigdScale   The scale used for big decimals.
-     * @return default is a new JexlArithmetic instance
+     * @return default is a new instance created by the public {@code (boolean, MathContext, int)} constructor
+     * @throws UnsupportedOperationException if this class does not declare that constructor or if calling it fails
      * @since 3.1
      */
     protected JexlArithmetic createWithOptions(final boolean astrict, final MathContext bigdContext, final int bigdScale) {
-        if (ctor != null) {
-            try {
-                return ctor.newInstance(astrict, bigdContext, bigdScale);
-            } catch (IllegalAccessException | IllegalArgumentException
-                    | InstantiationException | InvocationTargetException xany) {
-                // it was worth the try
-            }
+        final String error = "cannot create " + getClass().getName() + " with options";
+        if (ctor == null) {
+            throw new UnsupportedOperationException(error + ", requires a public (boolean, MathContext, int) constructor");
         }
-        return new JexlArithmetic(astrict, bigdContext, bigdScale);
+        try {
+            return ctor.newInstance(astrict, bigdContext, bigdScale);
+        } catch (final InvocationTargetException xinvoke) {
+            throw new UnsupportedOperationException(error, xinvoke.getCause());
+        } catch (IllegalAccessException | IllegalArgumentException | InstantiationException xany) {
+            throw new UnsupportedOperationException(error, xany);
+        }
     }
 
     /**
@@ -1756,7 +1775,7 @@ public class JexlArithmetic {
             }
             if (strict != isStrict()
                 || bigdScale != getMathScale()
-                || bigdContext != getMathContext()) {
+                || !Objects.equals(bigdContext, getMathContext())) {
                 return createWithOptions(strict, bigdContext, bigdScale);
             }
         }
@@ -1783,7 +1802,7 @@ public class JexlArithmetic {
             }
             if (ostrict != isStrict()
                 || bigdScale != getMathScale()
-                || bigdContext != getMathContext()) {
+                || !Objects.equals(bigdContext, getMathContext())) {
                 return createWithOptions(ostrict, bigdContext, bigdScale);
             }
         }
