@@ -433,6 +433,7 @@ class JexlExecutorTest extends JexlTestCase {
         for (final Duration grace : new Duration[] {Duration.ZERO, SHORT}) {
             final JexlExecutor timed = new JexlExecutor(service, SHORT, grace);
             assertWorkerAborted(context -> timed.execute(inner, context, new Hostile()));
+            assertWorkerAborted(context -> timed.execute(stubborn, context, new Hostile()));
             for (final JexlScript caller : new JexlScript[] {direct, callable, deferred}) {
                 assertWorkerAborted(context -> timed.execute(caller, null, stubborn, context, new Hostile()));
             }

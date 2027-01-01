@@ -230,7 +230,7 @@ public class JexlExecutor {
     }
 
     /**
-     * Cancels a task, interrupting it then aborting it if it is still running after the grace period.
+     * Cancels a task, interrupting it then aborting it when it ends or after the grace period.
      *
      * @param task The task
      * @param future The future of that task
@@ -241,14 +241,13 @@ public class JexlExecutor {
         if (grace > 0) {
             task.interrupt();
             try {
-                if (task.done.await(grace, TimeUnit.NANOSECONDS)) {
-                    return;
-                }
+                task.done.await(grace, TimeUnit.NANOSECONDS);
             } catch (final InterruptedException xinterrupt) {
                 // no longer waiting
                 Thread.currentThread().interrupt();
             }
         }
+        // even if the script ended, another thread may still run one of its annotated statements
         task.abort();
     }
 
