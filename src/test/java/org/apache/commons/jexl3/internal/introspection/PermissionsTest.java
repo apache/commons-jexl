@@ -654,6 +654,43 @@ class PermissionsTest {
         });
     }
 
+    /** Permissions that deny calling length(). */
+    public static class NoLength501 extends JexlPermissions.Delegate {
+        NoLength501(final JexlPermissions permissions) {
+            super(permissions);
+        }
+
+        @Override
+        public boolean allow(final Class<?> clazz, final Method method) {
+            return !"length".equals(method.getName()) && super.allow(clazz, method);
+        }
+
+        @Override
+        public JexlPermissions compose(final String... src) {
+            return new NoLength501(base.compose(src));
+        }
+    }
+
+    @Test
+    void testDelegateCompose501() throws Exception {
+        final Method length = String.class.getMethod("length");
+        final Method trim = String.class.getMethod("trim");
+        // refinements are preserved
+        final JexlPermissions permissions = new NoLength501(JexlPermissions.SECURE).compose("java.time +{}");
+        assertFalse(permissions.allow(String.class, length));
+        assertTrue(permissions.allow(String.class, trim));
+        assertTrue(permissions.allow(java.time.LocalDate.class));
+        // compose must be overridden
+        for (final JexlPermissions delegate : Arrays.asList(
+            new JexlPermissions.Delegate(JexlPermissions.SECURE) { },
+            new JexlPermissions.LoggingPermissions(JexlPermissions.SECURE) { })) {
+            assertTrue(delegate.allow(String.class, length));
+            final UnsupportedOperationException xuns =
+                assertThrows(UnsupportedOperationException.class, () -> delegate.compose("java.time +{}"));
+            assertTrue(xuns.getMessage().contains(delegate.getClass().getName()));
+        }
+    }
+
     @Test
     void testPermissions2() throws Exception {
         runTestPermissions(new JexlPermissions.ClassPermissions(permissions0(), Collections.emptySet()));

@@ -142,12 +142,21 @@ class ComposePermissionsTest extends JexlTestCase {
 
     @Test
     void testComposePermissions1() throws Exception {
-        runComposePermissions(new JexlPermissions.Delegate(JexlPermissions.UNRESTRICTED) {
+        runComposePermissions(delegate(JexlPermissions.UNRESTRICTED));
+    }
+
+    private static JexlPermissions delegate(final JexlPermissions permissions) {
+        return new JexlPermissions.Delegate(permissions) {
+            @Override
+            public JexlPermissions compose(final String... src) {
+                return delegate(base.compose(src));
+            }
+
             @Override
             public String toString() {
                 return "delegate:" + base.toString();
             }
-        });
+        };
     }
 
     @Test

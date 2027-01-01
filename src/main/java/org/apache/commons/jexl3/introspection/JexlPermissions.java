@@ -228,6 +228,13 @@ public interface JexlPermissions {
     /**
      * A base for permission delegation allowing functional refinement.
      * Overloads should call the appropriate validate() method early in their body.
+     * <p>A derived class that supports {@link #compose(String...)} must override it to return an instance of its own,
+     * as in:</p>
+     * <pre>{@code
+     * public JexlPermissions compose(final String... src) {
+     *     return new MyPermissions(base.compose(src));
+     * }
+     * }</pre>
      */
     class Delegate implements JexlPermissions {
         /**
@@ -279,9 +286,15 @@ public interface JexlPermissions {
             return base.allow(pack);
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * @throws UnsupportedOperationException always, a derived class must override this method since composing the
+         * delegate alone would lose its refinements
+         */
         @Override
         public JexlPermissions compose(final String... src) {
-            return new Delegate(base.compose(src));
+            throw new UnsupportedOperationException(getClass().getName() + " must override compose()");
         }
     }
 
@@ -394,7 +407,10 @@ public interface JexlPermissions {
 
         @Override
         public JexlPermissions compose(final String... src) {
-            return new LoggingPermissions(logger, base.compose(src));
+            // a derived class must override this method
+            return getClass() == LoggingPermissions.class
+                ? new LoggingPermissions(logger, base.compose(src))
+                : super.compose(src);
         }
     }
 
@@ -831,6 +847,7 @@ public interface JexlPermissions {
      *
      * @param src The new constraints
      * @return The new permissions
+     * @throws UnsupportedOperationException if these permissions, or the ones they delegate to, can not be composed
      */
     JexlPermissions compose(String... src);
 
