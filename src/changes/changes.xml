@@ -39,6 +39,7 @@
             <action dev="henrib" due-to="shridhar raikar" type="fix" issue="JEXL-490">Comparing a BigInteger with a floating point number ignores the fraction.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-500">@NoJexl is ignored on packages and on the classes listed by ClassPermissions.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-489">ArrayBuilder.create() pads untyped arrays with null.</action>
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-501">JexlPermissions.Delegate.compose() drops the restrictions of a derived class.</action>
             <action dev="henrib" due-to="baimo" type="fix" issue="JEXL-488">Range contains truncates or wraps numbers; only integral values within bounds are contained, 1.5 =~ (1..2) is now false.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-486">Numeric property identifiers above Integer.MAX_VALUE overflow.</action>
             <action dev="henrib" due-to="Phú NT" type="fix" issue="JEXL-485">An escaped backslash in an identifier is dropped.</action>
