@@ -16,8 +16,11 @@
  */
 package org.apache.commons.jexl3.parser;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +36,11 @@ public class ASTSwitchStatement extends JexlNode {
    * The map of cases, where the key is the case value and the value is the switch index.
    */
   protected Map<Object, Integer> cases = Collections.emptyMap();
+
+  /**
+   * The cases that are numbers, by value whatever their class is.
+   */
+  private Map<Object, Integer> numbers = Collections.emptyMap();
 
   public ASTSwitchStatement(final int id) {
     super(id);
@@ -76,12 +84,43 @@ public class ASTSwitchStatement extends JexlNode {
     final Object code = JexlParser.switchCode(value);
     Integer index = cases.get(code);
     if (index == null) {
+      // same as the == operator, the class of a number does not matter and a char is a string
+      if (code instanceof Number) {
+        index = numbers.get(numberCode((Number) code));
+      } else if (code instanceof Character) {
+        index = cases.get(code.toString());
+      }
+    }
+    if (index == null) {
       index = cases.get(JexlParser.DFLT);
     }
     if (index != null && index >= 1 && index < jjtGetNumChildren()) {
       return index; // index is 1-based, children are 0-based
     }
     return -1;
+  }
+
+  /**
+   * Encodes a number so that numbers of the same value are equal, whatever their class is.
+   *
+   * @param number the number
+   * @return the value as a BigDecimal, or as a Double if it is NaN or infinite
+   */
+  private static Object numberCode(final Number number) {
+    final BigDecimal value;
+    if (number instanceof BigDecimal) {
+      value = (BigDecimal) number;
+    } else if (number instanceof BigInteger) {
+      value = new BigDecimal((BigInteger) number);
+    } else {
+      final double real = number.doubleValue();
+      if (Double.isNaN(real) || Double.isInfinite(real)) {
+        return real;
+      }
+      final boolean floating = number instanceof Double || number instanceof Float || number.longValue() != real;
+      value = floating ? BigDecimal.valueOf(real) : BigDecimal.valueOf(number.longValue());
+    }
+    return value.stripTrailingZeros();
   }
 
   /**
@@ -113,6 +152,13 @@ public class ASTSwitchStatement extends JexlNode {
 
     void defineSwitch(final ASTSwitchStatement statement) {
       statement.cases = dispatch;
+      final Map<Object, Integer> numbers = new HashMap<>();
+      dispatch.forEach((constant, index) -> {
+        if (constant instanceof Number) {
+          numbers.putIfAbsent(numberCode((Number) constant), index);
+        }
+      });
+      statement.numbers = numbers;
     }
   }
 

@@ -21,8 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.commons.jexl3.internal.Debugger;
 import org.junit.jupiter.api.Test;
@@ -338,6 +342,57 @@ public class SwitchTest extends JexlTestCase {
         assertEquals("one", result);
         result = script.execute(null, 42);
         assertEquals("many", result);
+    }
+
+    /** The case of a number is the one that == finds, whatever the class of the number is. */
+    @Test
+    void testSwitchNumberClasses() {
+        final JexlEngine jexl = new JexlBuilder().create();
+        final Object[] ones = {
+            1, 1L, (short) 1, (byte) 1, 1.0d, 1.0f, BigInteger.ONE, BigDecimal.ONE, new BigDecimal("1.00"), new AtomicInteger(1), new AtomicLong(1)
+        };
+        final String[] literals = {"1", "1L", "1H", "1B", "1.0", "1.0f"};
+        for (final String literal : literals) {
+            final JexlScript equals = jexl.createScript("x == " + literal, "x");
+            final JexlScript expression = jexl.createScript("switch (x) { case 0 -> 'zero'; case " + literal + " -> 'one'; default -> 'many'; }", "x");
+            final JexlScript statement = jexl.createScript(
+                "switch (x) { case 0: return 'zero'; case " + literal + ": return 'one'; default: return 'many'; }", "x");
+            for (final Object one : ones) {
+                final String msg = one.getClass().getSimpleName() + " " + one + ", case " + literal;
+                assertEquals(true, equals.execute(null, one), msg);
+                assertEquals("one", expression.execute(null, one), msg);
+                assertEquals("one", statement.execute(null, one), msg);
+            }
+            assertEquals("many", expression.execute(null, 2L));
+            assertEquals("many", expression.execute(null, 1.5d));
+            assertEquals("many", expression.execute(null, "1"));
+        }
+    }
+
+    @Test
+    void testSwitchNumberValues() {
+        final JexlEngine jexl = new JexlBuilder().create();
+        final JexlScript script = jexl.createScript(
+            "switch (x) { case 1.5 -> 'real'; case 9223372036854775807L -> 'max'; "
+            + "case 9223372036854775808H -> 'more'; case -3 -> 'minus'; default -> 'other'; }", "x");
+        assertEquals("real", script.execute(null, 1.5f));
+        assertEquals("real", script.execute(null, new BigDecimal("1.5")));
+        assertEquals("max", script.execute(null, BigInteger.valueOf(Long.MAX_VALUE)));
+        assertEquals("max", script.execute(null, new AtomicLong(Long.MAX_VALUE)));
+        assertEquals("more", script.execute(null, new BigDecimal("9223372036854775808")));
+        assertEquals("minus", script.execute(null, -3L));
+        assertEquals("other", script.execute(null, Double.POSITIVE_INFINITY));
+        assertEquals("other", script.execute(null, Float.NaN));
+        // the remainder of a long is a long
+        assertEquals("odd", jexl.createScript("switch (id % 2) { case 1 -> 'odd'; case 0 -> 'even'; }", "id").execute(null, 7L));
+    }
+
+    @Test
+    void testSwitchCharacter() {
+        final JexlEngine jexl = new JexlBuilder().create();
+        final JexlScript script = jexl.createScript("switch (s.charAt(0)) { case 'a' -> 1; case 'b' -> 2; default -> 0; }", "s");
+        assertEquals(2, script.execute(null, "bcd"));
+        assertEquals(0, script.execute(null, "xyz"));
     }
 
 }
