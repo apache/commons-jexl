@@ -1399,4 +1399,45 @@ public class Issues400Test {
         target.clean();
         assertEquals(42, callable.call());
     }
+
+    @Test
+    void test503() {
+        final JexlFeatures features = JexlFeatures.createDefault().sideEffectGlobal(true).lexical(true).lexicalShade(true);
+        final JexlEngine jexl = new JexlBuilder().features(features).strict(false).create();
+        // as x = x / 0 and x = x % 0
+        for (final String op : new String[] {"/", "%"}) {
+            assertEquals(0.0d, jexl.createScript("let x = 1; x = x " + op + " 0; x").execute(null), op);
+            assertEquals(0.0d, jexl.createScript("let x = 1; x " + op + "= 0").execute(null), op);
+            assertEquals(0.0d, jexl.createScript("let x = 1; x " + op + "= 0; x").execute(null), op);
+            assertEquals(0.0d, jexl.createScript("let m = {'a' : 1}; m.a " + op + "= 0; m.a").execute(null), op);
+        }
+        // the operation fails
+        for (final String src : new String[] {"x = x - 1", "x -= 1", "x++", "++x", "x--", "--x"}) {
+            final JexlScript script = jexl.createScript("let x = 'a'; " + src);
+            assertThrows(JexlException.class, () -> script.execute(null), src);
+        }
+        final JexlScript property = jexl.createScript("m.a -= 1", "m");
+        final Map<String, Object> map = new HashMap<>(Collections.singletonMap("a", "a"));
+        assertThrows(JexlException.Operator.class, () -> property.execute(null, map));
+        assertEquals("a", map.get("a"));
+        // the assignment fails
+        for (final String src : new String[] {"b = b + 1", "b += 1", "b++", "++b", "b.c += 1"}) {
+            final JexlContext context = new MapContext();
+            final JexlScript script = jexl.createScript(src);
+            assertTrue(assertThrows(JexlException.Variable.class, () -> script.execute(context), src).isUndefined(), src);
+            assertFalse(context.has("b"), src);
+        }
+        // successful ones
+        final JexlContext context = new MapContext();
+        context.set("b", null);
+        assertEquals(1, jexl.createScript("b += 1").execute(context));
+        assertEquals(1, jexl.createScript("b++").execute(context));
+        assertEquals(2, context.get("b"));
+        // strict engine
+        final JexlEngine strict = new JexlBuilder().features(features).strict(true).create();
+        for (final String src : new String[] {"let x = 1; x /= 0", "let x = 1; x %= 0", "let x = 'a'; x -= 1", "b += 1"}) {
+            final JexlScript script = strict.createScript(src);
+            assertThrows(JexlException.Operator.class, () -> script.execute(new MapContext()), src);
+        }
+    }
 }
