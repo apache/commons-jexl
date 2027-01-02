@@ -20,13 +20,19 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
+import org.apache.commons.jexl3.internal.IntegerRange;
+import org.apache.commons.jexl3.internal.LongRange;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
 import org.apache.commons.jexl3.introspection.JexlUberspect;
 import org.apache.commons.logging.Log;
@@ -45,6 +51,17 @@ import org.apache.commons.logging.Log;
  * @since 1.0
  */
 public final class Introspector {
+
+    /**
+     * The classes of the values created by JEXL (arrays seen as lists, ranges).
+     * <p>They are always visible; their methods remain subject to permissions.</p>
+     */
+    private static final Set<Class<?>> VALUE_CLASSES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+        ArrayListWrapper.class,
+        IntegerRange.Ascending.class,
+        IntegerRange.Descending.class,
+        LongRange.Ascending.class,
+        LongRange.Descending.class)));
 
     /**
      * A Constructor get cache-miss.
@@ -301,7 +318,7 @@ public final class Introspector {
                 // try again
                 classMap = classMethodMaps.get(c);
                 if (classMap == null) {
-                    classMap = permissions.allow(c)
+                    classMap = VALUE_CLASSES.contains(c) || permissions.allow(c)
                             ? new ClassMap(c, permissions, logger)
                             : ClassMap.empty();
                     classMethodMaps.put(c, classMap);
