@@ -1411,6 +1411,9 @@ public class Issues400Test {
             assertEquals(0.0d, jexl.createScript("let x = 1; x " + op + "= 0; x").execute(null), op);
             assertEquals(0.0d, jexl.createScript("let m = {'a' : 1}; m.a " + op + "= 0; m.a").execute(null), op);
         }
+        // not only when dividing by zero
+        assertEquals(0.0d, jexl.createScript("let x = 'a'; x = x / 2").execute(null));
+        assertEquals(0.0d, jexl.createScript("let x = 'a'; x /= 2").execute(null));
         // the operation fails
         for (final String src : new String[] {"x = x - 1", "x -= 1", "x++", "++x", "x--", "--x"}) {
             final JexlScript script = jexl.createScript("let x = 'a'; " + src);
@@ -1438,6 +1441,11 @@ public class Issues400Test {
         for (final String src : new String[] {"let x = 1; x /= 0", "let x = 1; x %= 0", "let x = 'a'; x -= 1", "b += 1"}) {
             final JexlScript script = strict.createScript(src);
             assertThrows(JexlException.Operator.class, () -> script.execute(new MapContext()), src);
+        }
+        // strict engine, lenient arithmetic: as x = x / 0 and x = x % 0
+        final JexlEngine mixed = new JexlBuilder().features(features).strict(true).arithmetic(new JexlArithmetic(false)).create();
+        for (final String src : new String[] {"let x = 1; x = x / 0", "let x = 1; x /= 0", "let x = 1; x = x % 0", "let x = 1; x %= 0"}) {
+            assertEquals(0.0d, mixed.createScript(src).execute(null), src);
         }
     }
 }
