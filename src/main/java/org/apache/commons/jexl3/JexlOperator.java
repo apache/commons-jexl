@@ -621,6 +621,7 @@ public enum JexlOperator {
          * @param args     The arguments, the first one being the target of assignment
          * @return JexlEngine.TRY_FAILED if no operation was performed,
          *         the value to use as the side effect argument otherwise
+         * @throws JexlException if the operation or the assignment fails
          */
         Object tryAssignOverload(JexlCache.Reference node,
                                  JexlOperator operator,

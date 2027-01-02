@@ -475,7 +475,12 @@ public final class Operator implements JexlOperator.Uberspect {
             }
             return result;
         } catch (final Exception any) {
-            return operatorError(node, operator, any, JexlEngine.TRY_FAILED);
+            operatorError(node, operator, any, null);
+            // lenient; TRY_FAILED is not a value, fail as the base operator does
+            if (any instanceof JexlException) {
+                throw (JexlException) any;
+            }
+            throw new JexlException.Operator(node instanceof JexlNode ? (JexlNode) node : null, operator.getOperatorSymbol(), any);
         }
     }
 
@@ -491,8 +496,17 @@ public final class Operator implements JexlOperator.Uberspect {
             case SELF_ADD: return arithmetic.add(args[0], args[1]);
             case SELF_SUBTRACT: return arithmetic.subtract(args[0], args[1]);
             case SELF_MULTIPLY: return arithmetic.multiply(args[0], args[1]);
-            case SELF_DIVIDE: return arithmetic.divide(args[0], args[1]);
-            case SELF_MOD: return arithmetic.mod(args[0], args[1]);
+            case SELF_DIVIDE:
+            case SELF_MOD:
+                try {
+                    return operator == JexlOperator.SELF_DIVIDE ? arithmetic.divide(args[0], args[1]) : arithmetic.mod(args[0], args[1]);
+                } catch (final ArithmeticException xrt) {
+                    // as the base operators when lenient
+                    if (!arithmetic.isStrict()) {
+                        return 0.0d;
+                    }
+                    throw xrt;
+                }
             case SELF_AND: return arithmetic.and(args[0], args[1]);
             case SELF_OR: return arithmetic.or(args[0], args[1]);
             case SELF_XOR: return arithmetic.xor(args[0], args[1]);
