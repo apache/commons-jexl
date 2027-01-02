@@ -137,7 +137,8 @@ public final class MethodExecutor extends AbstractExecutor.Method {
         if (vaClass != null && args != null) {
             args = handleVarArg(args);
         }
-        if (method.getDeclaringClass() == ArrayListWrapper.class && o.getClass().isArray()) {
+        // a list method, declared or inherited by the wrapper
+        if (o.getClass().isArray() && !method.getDeclaringClass().isInstance(o)) {
             return method.invoke(new ArrayListWrapper(o), args);
         }
         return method.invoke(o, args);

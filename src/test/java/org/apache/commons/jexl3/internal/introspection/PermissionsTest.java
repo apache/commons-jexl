@@ -1338,4 +1338,61 @@ class PermissionsTest {
         final JexlScript source = jexl.createScript("var f = x -> x; f.getSourceText()");
         assertThrows(JexlException.Method.class, () -> source.execute(null));
     }
+
+    @Test
+    void test502() {
+        final JexlPermissions denyGet = JexlPermissions.SECURE.compose("java.util { List { get(); } }");
+        for (final JexlPermissions permissions : Arrays.asList(JexlPermissions.SECURE, JexlPermissions.RESTRICTED, JexlPermissions.UNRESTRICTED, denyGet)) {
+            final JexlEngine jexl = new JexlBuilder().permissions(permissions).safe(false).create();
+            final Object literal = jexl.createScript("[1, 2]").execute(null);
+            for (final Object array : new Object[] { new int[] { 1, 2 }, new Integer[] { 1, 2 }, new Object[] { 1, 2 }, literal }) {
+                assertEquals(2, jexl.createScript("a.size()", "a").execute(null, array));
+                assertEquals(false, jexl.createScript("a.isEmpty()", "a").execute(null, array));
+                assertEquals(true, jexl.createScript("a.contains(1)", "a").execute(null, array));
+                assertEquals(1, jexl.createScript("a.indexOf(2)", "a").execute(null, array));
+                // inherited by the wrapper
+                assertEquals(1, jexl.createScript("a.lastIndexOf(2)", "a").execute(null, array));
+                assertEquals(Collections.singletonList(2), jexl.createScript("a.subList(1, 2)", "a").execute(null, array));
+                // methods remain subject to permissions
+                final JexlScript get = jexl.createScript("a.get(0)", "a");
+                if (permissions == denyGet) {
+                    assertThrows(JexlException.Method.class, () -> get.execute(null, array));
+                } else {
+                    assertEquals(1, get.execute(null, array));
+                    assertEquals(1, get.execute(null, array));
+                }
+                assertEquals(1, jexl.createScript("a.set(0, 3)", "a").execute(null, array));
+                assertEquals(3, jexl.createScript("a[0]", "a").execute(null, array));
+            }
+        }
+        for (final JexlPermissions permissions : Arrays.asList(JexlPermissions.SECURE, JexlPermissions.NONE)) {
+            final JexlEngine jexl = new JexlBuilder().permissions(permissions).safe(false).create();
+            final JexlScript getClass = jexl.createScript("[1, 2].getClass()");
+            assertThrows(JexlException.Method.class, () -> getClass.execute(null));
+        }
+        final JexlScript size = new JexlBuilder().permissions(JexlPermissions.NONE).safe(false).create().createScript("[1, 2].size()");
+        assertThrows(JexlException.Method.class, () -> size.execute(null));
+    }
+
+    @Test
+    void test502Range() {
+        for (final String range : new String[] {"(1..3)", "(3..1)", "(5000000001..5000000003)", "(5000000003..5000000001)"}) {
+            for (final JexlPermissions permissions : Arrays.asList(JexlPermissions.SECURE, JexlPermissions.RESTRICTED, JexlPermissions.UNRESTRICTED)) {
+                final JexlEngine jexl = new JexlBuilder().permissions(permissions).safe(false).create();
+                assertEquals(3, jexl.createScript(range + ".size()").execute(null), range);
+                assertEquals(false, jexl.createScript(range + ".isEmpty()").execute(null), range);
+                assertEquals(false, jexl.createScript(range + ".contains(7)").execute(null), range);
+                assertEquals(true, jexl.createScript(range + ".containsAll(" + range + ")").execute(null), range);
+                // not a method of a collection
+                final JexlScript getMax = jexl.createScript(range + ".getMax()");
+                if (permissions == JexlPermissions.UNRESTRICTED) {
+                    assertNotNull(getMax.execute(null), range);
+                } else {
+                    assertThrows(JexlException.Method.class, () -> getMax.execute(null), range);
+                }
+            }
+            final JexlScript size = new JexlBuilder().permissions(JexlPermissions.NONE).safe(false).create().createScript(range + ".size()");
+            assertThrows(JexlException.Method.class, () -> size.execute(null), range);
+        }
+    }
 }

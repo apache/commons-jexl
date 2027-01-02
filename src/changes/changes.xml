@@ -29,6 +29,7 @@
     <body>
         <release version="3.7.2" date="YYYY-MM-DD" description="This is a feature and maintenance release. Java 8 or later is required.">
             <!-- FIX -->
+            <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-502">Methods can not be called on arrays and ranges with the default permissions.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-496">Calling curry() on a lambda in a script fails with the default permissions.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-495">JSR-223: a null variable in the global scope is undefined.</action>
             <action dev="henrib" due-to="Claude" type="fix" issue="JEXL-493">Operator overloads of a JexlArithmetic are silently ignored when permissions do not allow them.</action>
