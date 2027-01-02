@@ -45,6 +45,7 @@ import java.util.function.Function;
 import org.apache.commons.jexl3.internal.Debugger;
 import org.apache.commons.jexl3.internal.Engine32;
 import org.apache.commons.jexl3.internal.Scope;
+import org.apache.commons.jexl3.introspection.JexlMethod;
 import org.apache.commons.jexl3.parser.ASTJexlScript;
 import org.apache.commons.jexl3.parser.JexlScriptParser;
 import org.apache.commons.jexl3.parser.Parser;
@@ -1398,5 +1399,14 @@ public class Issues400Test {
         assertThrows(JexlException.class, callable::call);
         target.clean();
         assertEquals(42, callable.call());
+    }
+
+    @Test
+    void test502() throws Exception {
+        // the receiver of a static method may be null
+        final JexlMethod abs = new JexlBuilder().create().getUberspect().getMethod(Math.class, "abs", -2);
+        assertEquals(2, abs.invoke(null, -2));
+        assertEquals(2, abs.invoke(Math.class, -2));
+        assertTrue(abs.tryFailed(abs.tryInvoke("abs", null, -2)));
     }
 }

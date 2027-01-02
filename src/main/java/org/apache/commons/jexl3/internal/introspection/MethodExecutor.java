@@ -137,8 +137,8 @@ public final class MethodExecutor extends AbstractExecutor.Method {
         if (vaClass != null && args != null) {
             args = handleVarArg(args);
         }
-        // a list method, declared or inherited by the wrapper
-        if (o.getClass().isArray() && !method.getDeclaringClass().isInstance(o)) {
+        // a list method, declared or inherited by the wrapper; the receiver of a static method may be null
+        if (o != null && o.getClass().isArray() && !method.getDeclaringClass().isInstance(o)) {
             return method.invoke(new ArrayListWrapper(o), args);
         }
         return method.invoke(o, args);
@@ -149,7 +149,7 @@ public final class MethodExecutor extends AbstractExecutor.Method {
         final MethodKey tkey = new MethodKey(name, args);
         // let's assume that invocation will fly if the declaring class is the
         // same and arguments have the same type
-        if (objectClass.equals(obj.getClass()) && tkey.equals(key)) {
+        if (obj != null && objectClass.equals(obj.getClass()) && tkey.equals(key)) {
             try {
                 return invoke(obj, args);
             } catch (IllegalAccessException | IllegalArgumentException xill) {
